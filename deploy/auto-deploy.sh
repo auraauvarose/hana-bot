@@ -2,6 +2,7 @@
 # Auto-deploy: tarik origin/main, restart bot kalau ada commit baru.
 set -euo pipefail
 export HOME="${HOME:-/root}"
+git config --global --add safe.directory /opt/ai-bot 2>/dev/null || true
 cd /opt/ai-bot
 git config --global --add safe.directory /opt/ai-bot
 [ -d .git ] || exit 0

@@ -3,6 +3,7 @@
 #   bash install-on-vps.sh git@github.com:USER/REPO.git
 set -euo pipefail
 export HOME="${HOME:-/root}"
+git config --global --add safe.directory /opt/ai-bot 2>/dev/null || true
 URL="${1:?pakai: install-on-vps.sh <git-remote-url>}"
 cd /opt/ai-bot
 git config --global --add safe.directory /opt/ai-bot

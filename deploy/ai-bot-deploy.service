@@ -3,4 +3,5 @@ Description=Hana bot auto-deploy (git pull + restart)
 
 [Service]
 Type=oneshot
+Environment=HOME=/root
 ExecStart=/opt/ai-bot/deploy/auto-deploy.sh
