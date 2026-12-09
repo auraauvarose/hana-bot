@@ -1,0 +1,14 @@
+#!/bin/bash
+# Auto-deploy: tarik origin/main, restart bot kalau ada commit baru.
+set -euo pipefail
+cd /opt/ai-bot
+[ -d .git ] || exit 0
+
+git fetch --quiet origin main
+baru=$(git rev-parse origin/main)
+lama=$(git rev-parse HEAD)
+if [ "$baru" != "$lama" ]; then
+    git reset --hard origin/main
+    systemctl restart ai-discord-bot
+    echo "deploy $(git rev-parse --short HEAD)"
+fi

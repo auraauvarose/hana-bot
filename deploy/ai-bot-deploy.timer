@@ -1,0 +1,10 @@
+[Unit]
+Description=Cek commit baru Hana bot tiap 3 menit
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=3min
+Persistent=true
+
+[Install]
+WantedBy=timers.target
