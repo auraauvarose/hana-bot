@@ -86,6 +86,7 @@ class Presence(discord.Client):
                 name="Hana AI",
                 details=f"versi {v}",
                 state="ada gangguan • " + URL_REPO,
+                buttons=["GitHub", "Hana AI"],
             )
             await self.change_presence(status=discord.Status.invisible, activity=aktivitas)
         else:
@@ -94,6 +95,7 @@ class Presence(discord.Client):
                 name="Hana AI",
                 details=f"versi {v}",
                 state="aktif • " + URL_REPO,
+                buttons=["GitHub", "Hana AI"],
             )
             await self.change_presence(status=discord.Status.online, activity=aktivitas)
 
