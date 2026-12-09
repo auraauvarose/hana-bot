@@ -1,0 +1,121 @@
+#!/usr/bin/env python3
+"""Activity Competing di akun aw (selfbot) + versi & status offline otomatis."""
+import asyncio
+import json
+import os
+import subprocess
+
+import aiohttp
+import discord
+
+REPO = "https://github.com/auraauvarose/hana-bot"
+TOKEN = os.environ["AW_TOKEN"].strip()
+APP_ID = int(os.environ.get("PRESENCE_APP_ID", "1580135849012633732"))
+ASSET = os.environ.get("ACTIVITY_ASSET", "").strip()
+BIO = "Hana AI aktif • bot Discord Hana • repo: " + REPO
+
+
+def versi():
+    try:
+        with open("/var/lib/ai-bot/version", encoding="utf-8") as fh:
+            return fh.read().strip() or "dev"
+    except OSError:
+        return "dev"
+
+
+def bot_sehat():
+    try:
+        out = subprocess.run(
+            ["systemctl", "is-active", "ai-discord-bot"],
+            capture_output=True, text=True, timeout=10,
+        )
+        return out.stdout.strip() == "active"
+    except Exception:
+        return False
+
+
+async def llm_sehat():
+    base = os.environ.get("LLM_BASE", "").rstrip("/")
+    if not base:
+        return True
+    key = (os.environ.get("LLM_API_KEY") or os.environ.get("GEMINI_API_KEY") or "").strip()
+    try:
+        timeout = aiohttp.ClientTimeout(total=15)
+        async with aiohttp.ClientSession(timeout=timeout) as sesi:
+            async with sesi.get(base + "/models", headers={"Authorization": f"Bearer {key}"}) as resp:
+                return resp.status < 500
+    except Exception:
+        return False
+
+
+async def tulis_bio(sehat: bool):
+    v = versi()
+    teks = (f"{BIO} • versi {v}" if sehat else f"Hana AI sedang gangguan • versi {v}")[:190]
+    timeout = aiohttp.ClientTimeout(total=15)
+    try:
+        async with aiohttp.ClientSession(timeout=timeout) as sesi:
+            await sesi.patch(
+                "https://discord.com/api/v10/users/@me",
+                headers={"Authorization": TOKEN},
+                json={"bio": teks},
+            )
+    except Exception:
+        pass
+
+
+class Presence(discord.Client):
+    def __init__(self):
+        super().__init__()
+        self.sehat = None
+
+    async def on_ready(self):
+        print(f"[+] login sebagai {self.user} ({self.user.id})", flush=True)
+        await self.atualisasi()
+
+    async def atualisasi(self):
+        v = versi()
+        sehat = self.sehat is not False
+        if sehat:
+            status = discord.Status.online
+            state = "aktif • " + REPO
+            detail = f"versi {v}"
+        else:
+            status = discord.Status.invisible
+            state = "ada gangguan • " + REPO
+            detail = f"versi {v}"
+
+        kwargs = dict(
+            type=discord.ActivityType.competing,
+            name="Hana AI",
+            details=detail,
+            state=state,
+            details_url=REPO,
+            state_url=REPO,
+            application_id=APP_ID,
+            buttons=[
+                discord.ActivityButton(label="GitHub", url=REPO),
+                discord.ActivityButton(label="Hana AI", url=REPO),
+            ],
+        )
+        if ASSET:
+            kwargs["assets"] = {"large_image": ASSET, "large_text": "Hana AI"}
+        aktivitas = discord.Activity(**kwargs)
+        await self.change_presence(status=status, activity=aktivitas)
+        await tulis_bio(sehat)
+
+    async def pantau(self):
+        await self.wait_until_ready()
+        while not self.is_closed():
+            sehat = bot_sehat() and await llm_sehat()
+            if sehat != self.sehat:
+                self.sehat = sehat
+                try:
+                    await self.atualisasi()
+                except discord.HTTPException:
+                    pass
+                print(f"[=] presence: {'online' if sehat else 'offline'}", flush=True)
+            await asyncio.sleep(120)
+
+
+if __name__ == "__main__":
+    Presence().run(TOKEN)
