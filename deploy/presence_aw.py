@@ -12,6 +12,7 @@ REPO = "https://github.com/auraauvarose/hana-bot"
 TOKEN = os.environ["AW_TOKEN"].strip()
 APP_ID = int(os.environ.get("PRESENCE_APP_ID", "1580135849012633732"))
 ASSET = os.environ.get("ACTIVITY_ASSET", "").strip()
+ASSET_URL = "https://raw.githubusercontent.com/auraauvarose/hana-bot/main/assets/profile.png"
 BIO = "Hana AI aktif • bot Discord Hana • repo: " + REPO
 
 
@@ -93,8 +94,10 @@ class Presence(discord.Client):
                 discord.ActivityButton(label="Hana", url="https://discord.com/users/1573994306413404190"),
             ],
         )
-        if ASSET:
-            kwargs["assets"] = {"large_image": ASSET, "large_text": "Hana AI"}
+        kwargs["assets"] = {
+            "large_image": ASSET or ASSET_URL,
+            "large_text": "Hana AI",
+        }
         aktivitas = discord.Activity(**kwargs)
         await self.change_presence(status=status, activity=aktivitas)
         await tulis_bio(self, sehat)
