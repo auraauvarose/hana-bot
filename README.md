@@ -26,3 +26,5 @@ Setelah itu cukup push; VPS menyusul sendiri.
 
     python3 -m venv venv && . venv/bin/activate
     pip install -r requirements.txt
+
+> Deploy otomatis: VPS cek `origin/main` tiap 3 menit.
