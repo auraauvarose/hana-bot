@@ -41,7 +41,7 @@ async def llm_sehat():
     base = os.environ.get("LLM_BASE", "").rstrip("/")
     if not base:
         return True
-    key = os.environ.get("LLM_API_KEY", "").strip()
+    key = (os.environ.get("LLM_API_KEY") or os.environ.get("GEMINI_API_KEY") or "").strip()
     try:
         timeout = aiohttp.ClientTimeout(total=15)
         async with aiohttp.ClientSession(timeout=timeout) as sesi:
