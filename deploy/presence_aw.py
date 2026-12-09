@@ -48,17 +48,11 @@ async def llm_sehat():
         return False
 
 
-async def tulis_bio(sehat: bool):
+async def tulis_bio(client, sehat: bool):
     v = versi()
     teks = (f"{BIO} • versi {v}" if sehat else f"Hana AI sedang gangguan • versi {v}")[:190]
-    timeout = aiohttp.ClientTimeout(total=15)
     try:
-        async with aiohttp.ClientSession(timeout=timeout) as sesi:
-            await sesi.patch(
-                "https://discord.com/api/v10/users/@me",
-                headers={"Authorization": TOKEN},
-                json={"bio": teks},
-            )
+        await client.user.edit(bio=teks)
     except Exception:
         pass
 
@@ -102,7 +96,7 @@ class Presence(discord.Client):
             kwargs["assets"] = {"large_image": ASSET, "large_text": "Hana AI"}
         aktivitas = discord.Activity(**kwargs)
         await self.change_presence(status=status, activity=aktivitas)
-        await tulis_bio(sehat)
+        await tulis_bio(self, sehat)
 
     async def pantau(self):
         await self.wait_until_ready()
