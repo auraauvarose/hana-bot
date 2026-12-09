@@ -4,6 +4,7 @@
 set -euo pipefail
 URL="${1:?pakai: install-on-vps.sh <git-remote-url>}"
 cd /opt/ai-bot
+git config --global --add safe.directory /opt/ai-bot
 
 tar czf /root/ai-bot-code-$(date +%F-%H%M).tgz --exclude=venv --exclude=__pycache__ \
     bot.py reina_core.py tts_router.py 2>/dev/null || true
