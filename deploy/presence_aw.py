@@ -61,6 +61,7 @@ class Presence(discord.Client):
     def __init__(self):
         super().__init__()
         self.sehat = None
+        self.versi_terakhir = None
 
     async def on_ready(self):
         print(f"[+] login sebagai {self.user} ({self.user.id})", flush=True)
@@ -102,7 +103,9 @@ class Presence(discord.Client):
         await self.wait_until_ready()
         while not self.is_closed():
             sehat = bot_sehat() and await llm_sehat()
-            if sehat != self.sehat:
+            v = versi()
+            if sehat != self.sehat or v != self.versi_terakhir:
+                self.versi_terakhir = v
                 self.sehat = sehat
                 try:
                     await self.atualisasi()
