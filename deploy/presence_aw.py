@@ -4,6 +4,7 @@ import asyncio
 import json
 import os
 import subprocess
+from datetime import datetime, timedelta, timezone
 
 import aiohttp
 import discord
@@ -14,6 +15,7 @@ APP_ID = int(os.environ.get("PRESENCE_APP_ID", "1580135849012633732"))
 ASSET = os.environ.get("ACTIVITY_ASSET", "").strip()
 ASSET_URL = "https://raw.githubusercontent.com/auraauvarose/hana-bot/main/assets/profile.png"
 BIO = "Hana AI aktif • bot Discord Hana • repo: " + REPO
+MULAI = datetime.now(timezone.utc) - timedelta(hours=1000)
 
 
 def versi():
@@ -126,6 +128,7 @@ class Presence(discord.Client):
             details_url=REPO,
             state_url=REPO,
             application_id=APP_ID,
+            timestamps=discord.ActivityTimestamps(start=MULAI),
             buttons=[
                 discord.ActivityButton(label="GitHub", url=REPO),
                 discord.ActivityButton(label="Hana", url="https://discord.com/users/1573994306413404190"),
