@@ -70,6 +70,7 @@ class Presence(discord.Client):
 
     async def on_ready(self):
         print(f"[+] login sebagai {self.user} ({self.user.id})", flush=True)
+        self.loop.create_task(self.pantau())
         await self.atualisasi()
 
     async def atualisasi(self):
