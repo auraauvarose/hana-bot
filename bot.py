@@ -416,7 +416,7 @@ class Reina(discord.Client):
         """Deteksi permintaan membuat dokumen baru tanpa lampiran."""
         t = teks.lower()
         return bool(
-            re.search(r"\b(dokumen|docx|file word|microsoft word|makalah|laporan|surat)\b", t)
+            re.search(r"\b(dokumen|docx?|file doc|file word|word|microsoft word|makalah|laporan|surat)\b", t)
             and re.search(r"\b(buat|buatkan|tulis|susun|generate|bikin)\b", t)
         )
 
