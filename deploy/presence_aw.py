@@ -73,11 +73,11 @@ class Presence(discord.Client):
         sehat = self.sehat is not False
         if sehat:
             status = discord.Status.online
-            state = "aktif • " + REPO
+            state = "aktif • discord.gg/fa"
             detail = f"versi {v}"
         else:
             status = discord.Status.invisible
-            state = "ada gangguan • " + REPO
+            state = "ada gangguan • discord.gg/fa"
             detail = f"versi {v}"
 
         kwargs = dict(
@@ -90,7 +90,7 @@ class Presence(discord.Client):
             application_id=APP_ID,
             buttons=[
                 discord.ActivityButton(label="GitHub", url=REPO),
-                discord.ActivityButton(label="Hana AI", url=REPO),
+                discord.ActivityButton(label="Hana", url="https://discord.com/users/1573994306413404190"),
             ],
         )
         if ASSET:
