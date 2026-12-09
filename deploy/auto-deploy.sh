@@ -12,6 +12,8 @@ baru=$(git rev-parse origin/main)
 lama=$(git rev-parse HEAD)
 if [ "$baru" != "$lama" ]; then
     git reset --hard origin/main
+    mkdir -p /var/lib/ai-bot
+    git describe --tags --always > /var/lib/ai-bot/version 2>/dev/null || git rev-parse --short HEAD > /var/lib/ai-bot/version
     systemctl restart ai-discord-bot
     echo "deploy $(git rev-parse --short HEAD)"
 fi

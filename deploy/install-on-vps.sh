@@ -17,6 +17,8 @@ if [ ! -d .git ]; then
 fi
 git fetch -q origin main
 git reset --hard origin/main
+mkdir -p /var/lib/ai-bot
+git describe --tags --always > /var/lib/ai-bot/version 2>/dev/null || git rev-parse --short HEAD > /var/lib/ai-bot/version
 
 install -m 644 deploy/ai-bot-deploy.service /etc/systemd/system/
 install -m 644 deploy/ai-bot-deploy.timer /etc/systemd/system/

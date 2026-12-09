@@ -12,6 +12,7 @@ import re
 import uuid
 from zoneinfo import ZoneInfo
 
+import aiohttp
 import discord
 from discord import app_commands
 from discord.ext import tasks
@@ -33,6 +34,29 @@ GAYA_KETERANGAN = {
     "yandere": "manis dan penuh perhatian, tapi posesif dan gampang cemburu. dramatis ala anime.",
     "deredere": "ceria, hangat, polos, dan terang-terangan menyayangi. gampang senang, gampang terharu.",
 }
+
+URL_REPO = "https://github.com/auraauvarose/hana-bot"
+DESKRIPSI_DASAR = (
+    "Hana — bot AI Discord untuk ngobrol, menjawab pertanyaan, mencari info di internet, "
+    "membaca gambar, membuat dan mengedit dokumen, serta membalas dengan suara. "
+    "Kepribadian dan model AI bisa diganti lewat /kepribadian dan /model. "
+    "Ketik /help untuk daftar perintah. Dibuat oleh @aquaaqw"
+)
+
+
+def baca_versi():
+    for path in ("/var/lib/ai-bot/version", "/opt/ai-bot/VERSION"):
+        try:
+            with open(path, encoding="utf-8") as fh:
+                isi = fh.read().strip()
+            if isi:
+                return isi
+        except OSError:
+            continue
+    return os.environ.get("AI_BOT_VERSION", "dev").strip() or "dev"
+
+
+VERSI = baca_versi()
 
 
 HARI = ["Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu", "Minggu"]
@@ -272,6 +296,10 @@ class Reina(discord.Client):
 
     async def on_ready(self):
         print(f"[+] login sebagai {self.user} (id {self.user.id})", flush=True)
+        await self.pasang_status()
+        await self.update_deskripsi()
+        if not self.cek_sehat.is_running():
+            self.cek_sehat.start()
         cmds = [c.name for c in self.tree.get_commands()]
         print(f"[+] slash command tersinkron: {cmds}", flush=True)
         self.chan_id = int(core.ENV.get("CLING_CHANNEL_ID", "0") or 0)
@@ -298,6 +326,74 @@ class Reina(discord.Client):
                 except discord.HTTPException as exc:
                     print(f"[!] sync guild {guild.id} gagal: {exc}", flush=True)
             self.guild_synced = True
+
+    async def pasang_status(self, sehat=True):
+        """Pasang activity Competing; saat gangguan tampil offline."""
+        if sehat:
+            aktivitas = discord.Activity(
+                type=discord.ActivityType.competing,
+                name="Hana AI",
+                details=f"versi {VERSI}",
+                state="aktif • " + URL_REPO,
+            )
+            await self.change_presence(status=discord.Status.online, activity=aktivitas)
+        else:
+            aktivitas = discord.Activity(
+                type=discord.ActivityType.competing,
+                name="Hana AI",
+                details=f"versi {VERSI}",
+                state="ada gangguan • " + URL_REPO,
+            )
+            await self.change_presence(status=discord.Status.invisible, activity=aktivitas)
+        self._sehat = sehat
+
+    async def llm_sehat(self):
+        """Cek router LLM masih menjawab; False berarti bot sedang bermasalah."""
+        base = core.ENV.get("LLM_BASE", "").rstrip("/")
+        if not base:
+            return True
+        key = core.ENV.get("LLM_API_KEY", "").strip()
+        try:
+            timeout = aiohttp.ClientTimeout(total=15)
+            async with aiohttp.ClientSession(timeout=timeout) as sesi:
+                async with sesi.get(
+                    base + "/models",
+                    headers={"Authorization": f"Bearer {key}"},
+                ) as resp:
+                    return resp.status < 500
+        except Exception:
+            return False
+
+    @tasks.loop(minutes=3)
+    async def cek_sehat(self):
+        sehat = await self.llm_sehat()
+        if sehat != getattr(self, "_sehat", None):
+            try:
+                await self.pasang_status(sehat)
+            except discord.HTTPException:
+                pass
+            print(f"[=] status bot: {'online' if sehat else 'offline'}", flush=True)
+
+    @cek_sehat.before_loop
+    async def sebelum_cek_sehat(self):
+        await self.wait_until_ready()
+
+    async def update_deskripsi(self):
+        """Tulis versi terbaru ke deskripsi profil aplikasi."""
+        token = core.ENV.get("DISCORD_BOT_TOKEN", "").strip()
+        if not token:
+            return
+        teks = f"{DESKRIPSI_DASAR} Versi {VERSI}."[:400]
+        try:
+            timeout = aiohttp.ClientTimeout(total=15)
+            async with aiohttp.ClientSession(timeout=timeout) as sesi:
+                await sesi.patch(
+                    "https://discord.com/api/v10/applications/@me",
+                    headers={"Authorization": f"Bot {token}"},
+                    json={"description": teks},
+                )
+        except Exception as exc:
+            print(f"[!] update deskripsi gagal: {type(exc).__name__}: {exc}", flush=True)
 
     async def sync_kalau_berubah(self):
         """Daftarkan slash command global hanya kalau daftarnya berubah.
