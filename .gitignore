@@ -8,3 +8,4 @@ __pycache__/
 *.png
 .env
 persona.md
+!assets/profile.png

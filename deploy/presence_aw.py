@@ -58,9 +58,27 @@ async def tulis_bio(client, sehat: bool):
         pass
 
 
+async def asset_id() -> str:
+    """Rich presence butuh ID asset (snowflake), bukan nama kuncinya."""
+    try:
+        timeout = aiohttp.ClientTimeout(total=15)
+        async with aiohttp.ClientSession(timeout=timeout) as sesi:
+            async with sesi.get(
+                f"https://discord.com/api/v10/oauth2/applications/{APP_ID}/assets",
+                headers={"Authorization": TOKEN},
+            ) as resp:
+                data = await resp.json()
+                return str(data[0]["id"]) if data else ""
+    except Exception:
+        return ""
+
+
 async def asset_mp() -> str:
     if ASSET:
         return ASSET
+    aid = await asset_id()
+    if aid:
+        return aid
     url = ASSET_URL
     try:
         timeout = aiohttp.ClientTimeout(total=20)
