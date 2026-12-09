@@ -58,11 +58,30 @@ async def tulis_bio(client, sehat: bool):
         pass
 
 
+async def asset_mp() -> str:
+    if ASSET:
+        return ASSET
+    url = ASSET_URL
+    try:
+        timeout = aiohttp.ClientTimeout(total=20)
+        async with aiohttp.ClientSession(timeout=timeout) as sesi:
+            async with sesi.post(
+                f"https://discord.com/api/v10/applications/{APP_ID}/external-assets",
+                headers={"Authorization": TOKEN},
+                json={"urls": [url]},
+            ) as resp:
+                data = await resp.json()
+                return "mp:" + data[0]["external_asset_path"]
+    except Exception:
+        return url
+
+
 class Presence(discord.Client):
     def __init__(self):
         super().__init__()
         self.sehat = None
         self.versi_terakhir = None
+        self.asset = None
 
     async def on_ready(self):
         print(f"[+] login sebagai {self.user} ({self.user.id})", flush=True)
@@ -94,10 +113,9 @@ class Presence(discord.Client):
                 discord.ActivityButton(label="Hana", url="https://discord.com/users/1573994306413404190"),
             ],
         )
-        kwargs["assets"] = {
-            "large_image": ASSET or ASSET_URL,
-            "large_text": "Hana AI",
-        }
+        if self.asset is None:
+            self.asset = await asset_mp()
+        kwargs["assets"] = {"large_image": self.asset, "large_text": "Hana AI"}
         aktivitas = discord.Activity(**kwargs)
         await self.change_presence(status=status, activity=aktivitas)
         await tulis_bio(self, sehat)
