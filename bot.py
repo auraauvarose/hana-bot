@@ -61,6 +61,7 @@ DESKRIPSI_DASAR = (
 
 WEB_BOT = "https://hana.auraauvarose.my.id/"
 WEB_BASE = WEB_BOT.rstrip("/")
+VOICE_REGION = "singapore"
 INFO_BOT = (
     "\n\nFakta tentang dirimu: namamu Hana, bot AI Discord buatan @aquaaqw. "
     f"Website resmi: {WEB_BOT}"
@@ -1102,6 +1103,11 @@ class Reina(discord.Client):
         channel = getattr(getattr(inter.user, "voice", None), "channel", None)
         if channel is None:
             raise ValueError("kamu belum masuk voice channel")
+        if getattr(channel, "rtc_region", None) != VOICE_REGION:
+            try:
+                await channel.edit(rtc_region=VOICE_REGION)
+            except discord.HTTPException as exc:
+                print(f"[!] region voice {VOICE_REGION} gagal diset: HTTP {exc.status}", flush=True)
         vc = inter.guild.voice_client
         if vc is not None and vc.is_connected():
             if vc.channel != channel:
