@@ -3,6 +3,7 @@
 
 Konfigurasi: /etc/ai-bot.env   Persona: /etc/ai-bot/persona.md   Inti: reina_core.py
 """
+import asyncio
 import base64
 import io
 import datetime as dt
@@ -128,6 +129,107 @@ def pilih_kueri_sapaan(label, model, persona):
     kueri = re.sub(r"[^\w\s-]", " ", KAI.sub("", kueri or ""))
     return " ".join(kueri.split())[:120]
 
+def _ekstrak_audio(q):
+    """Satu percobaan ekstraksi yt-dlp; error dilempar ke pemanggil."""
+    import yt_dlp
+
+    opsi = {
+        "format": "bestaudio/best",
+        "noplaylist": True,
+        "quiet": True,
+        "no_warnings": True,
+        "default_search": "ytsearch1",
+        "extractor_args": {"youtube": {"player_client": ["android_vr"]}},
+    }
+    with yt_dlp.YoutubeDL(opsi) as ydl:
+        info = ydl.extract_info(q, download=False)
+    if not info:
+        raise ValueError("hasil kosong")
+    if info.get("entries"):
+        info = info["entries"][0]
+    url = info.get("url")
+    if not url:
+        for f in reversed(info.get("formats") or []):
+            if f.get("acodec") not in (None, "none") and f.get("url"):
+                url = f["url"]
+                break
+    if not url:
+        raise ValueError("stream audio tidak ditemukan")
+    return {
+        "judul": info.get("title") or q,
+        "url": url,
+        "web": info.get("webpage_url") or "",
+        "durasi": info.get("duration") or 0,
+        "headers": info.get("http_headers") or {},
+    }
+
+
+def _judul_youtube(url):
+    """Ambil judul video tanpa menyentuh stream (buat cadangan SoundCloud)."""
+    import json
+    import urllib.parse
+    import urllib.request
+
+    try:
+        oembed = "https://www.youtube.com/oembed?" + urllib.parse.urlencode(
+            {"url": url, "format": "json"}
+        )
+        with urllib.request.urlopen(oembed, timeout=8) as resp:
+            return (json.load(resp).get("title") or "").strip()
+    except Exception:
+        return ""
+
+
+def _info_lagu(kueri):
+    """Cari stream audio; YouTube dulu, lalu SoundCloud kalau diblokir."""
+    q = kueri.strip()
+    langsung = re.search(r"\.(?:mp3|m3u8|aac|ogg|opus|flac|webm)(?:\?|$)", q, re.I)
+    if re.match(r"https?://", q, re.I) and langsung:
+        return {
+            "judul": q.rsplit("/", 1)[-1][:80] or q,
+            "url": q,
+            "web": q,
+            "durasi": 0,
+            "headers": {},
+        }
+
+    percobaan = []
+    if re.match(r"https?://", q, re.I):
+        percobaan.append(q)
+        if re.search(r"(youtube\.com|youtu\.be)/", q, re.I):
+            judul = _judul_youtube(q)
+            if judul:
+                percobaan.append(f"scsearch1:{judul}")
+    else:
+        percobaan.append(f"ytsearch1:{q}")
+        percobaan.append(f"scsearch1:{q}")
+
+    galat = None
+    for sumber in percobaan:
+        try:
+            return _ekstrak_audio(sumber)
+        except Exception as exc:
+            galat = exc
+    raise galat or ValueError("lagu tidak ditemukan")
+
+
+def _opsi_ffmpeg(item):
+    """Opsi input ffmpeg: reconnect + UA/Referer dari yt-dlp."""
+    h = item.get("headers") or {}
+    ua = (h.get("User-Agent") or "Mozilla/5.0").replace('"', "")
+    opsi = [
+        "-reconnect 1",
+        "-reconnect_streamed 1",
+        "-reconnect_delay_max 5",
+        "-vn",
+        f'-user_agent "{ua}"',
+    ]
+    ref = (h.get("Referer") or "").replace('"', "")
+    if ref:
+        opsi.append(f'-headers "Referer: {ref}"')
+    return " ".join(opsi)
+
+
 def cari_anggota(guild, nama):
     """Cocokkan username/display name (case-insensitive, boleh tanpa titik awal)."""
     target = nama.lower().lstrip("@")
@@ -153,6 +255,7 @@ class Reina(discord.Client):
         self.pagi_terakhir = ""
         self.guild_synced = False
         self._reaksi_terakhir = {}
+        self.musik = {}
 
     async def setup_hook(self):
         self.con = core.db_init()
@@ -242,6 +345,84 @@ class Reina(discord.Client):
                 "belum ada yang ganti = tetap GPT-6 Luna. pilihan nempel sampai diganti lagi lewat /model."
             )
 
+        @self.tree.command(name="join", description="Hana masuk ke voice channel kamu")
+        @app_commands.guild_only()
+        async def join_cmd(inter: discord.Interaction):
+            await inter.response.defer(thinking=True)
+            try:
+                _, channel = await self._voice(inter)
+            except Exception as exc:
+                await inter.followup.send(f"gagal masuk voice: `{exc}`", ephemeral=True)
+                return
+            await inter.followup.send(f"masuk ke {channel.mention} ya. pakai `/play` buat musik.")
+
+        @self.tree.command(name="play", description="Putar musik: judul, link YouTube/SoundCloud/Spotify, atau URL radio")
+        @app_commands.describe(sumber="Judul lagu atau link")
+        @app_commands.guild_only()
+        async def play_cmd(inter: discord.Interaction, sumber: str):
+            await inter.response.defer(thinking=True)
+            try:
+                await self._voice(inter)
+            except Exception as exc:
+                await inter.followup.send(f"gagal masuk voice: `{exc}`", ephemeral=True)
+                return
+            data = self.musik.setdefault(
+                inter.guild.id,
+                {"antrian": [], "tugas": None, "kanal": inter.channel, "sekarang": None, "stop": False},
+            )
+            data["kanal"] = inter.channel
+            data["stop"] = False
+            try:
+                item = await self._cari_lagu(sumber)
+            except Exception as exc:
+                await inter.followup.send(f"gagal cari lagu: `{type(exc).__name__}: {exc}`", ephemeral=True)
+                return
+            data["antrian"].append(item)
+            await inter.followup.send(f"antre: **{item['judul']}**")
+            if data.get("tugas") is None or data["tugas"].done():
+                data["tugas"] = asyncio.create_task(self._putar_antrian(inter.guild))
+
+        @self.tree.command(name="skip", description="Lewati lagu yang sedang diputar")
+        @app_commands.guild_only()
+        async def skip_cmd(inter: discord.Interaction):
+            await inter.response.defer(thinking=True)
+            vc = inter.guild.voice_client
+            if vc is None or not vc.is_playing():
+                await inter.followup.send("lagi tidak memutar apa-apa.", ephemeral=True)
+                return
+            vc.stop()
+            await inter.followup.send("lanjut ke lagu berikutnya.")
+
+        @self.tree.command(name="stop", description="Hentikan musik dan kosongkan antrean")
+        @app_commands.guild_only()
+        async def stop_cmd(inter: discord.Interaction):
+            await inter.response.defer(thinking=True)
+            data = self.musik.get(inter.guild.id)
+            vc = inter.guild.voice_client
+            if data:
+                data["antrian"].clear()
+                data["stop"] = True
+            if vc is not None and vc.is_playing():
+                vc.stop()
+            await inter.followup.send("musik dihentikan.")
+
+        @self.tree.command(name="leave", description="Hana keluar dari voice channel")
+        @app_commands.guild_only()
+        async def leave_cmd(inter: discord.Interaction):
+            await inter.response.defer(thinking=True)
+            data = self.musik.pop(inter.guild.id, None)
+            if data:
+                data["antrian"].clear()
+                data["stop"] = True
+            vc = inter.guild.voice_client
+            if vc is None:
+                await inter.followup.send("aku memang tidak sedang di voice.", ephemeral=True)
+                return
+            if vc.is_playing():
+                vc.stop()
+            await vc.disconnect()
+            await inter.followup.send("keluar dari voice ya.")
+
         @self.tree.command(name="help", description="Lihat daftar perintah Hana")
         async def help_cmd(inter: discord.Interaction):
             await inter.response.send_message(
@@ -252,6 +433,11 @@ class Reina(discord.Client):
                 "`/model` — pilih otak AI untuk server ini\n"
                 "`/type-voice` — pilih mesin suara\n"
                 "`/stop-voice` — matikan suara\n"
+                "`/join` — masuk ke voice channel kamu\n"
+                "`/play` — putar musik (judul/link YouTube, Spotify, radio)\n"
+                "`/skip` — lewati lagu\n"
+                "`/stop` — hentikan musik\n"
+                "`/leave` — keluar dari voice\n"
                 "`/help` — daftar perintah ini\n\n"
                 "Di luar slash command: mention Hana untuk ngobrol, kirim/balas dokumen "
                 "untuk diedit, atau beri reaksi emoji ke pesannya agar ia membalas lagi.\n"
@@ -640,6 +826,85 @@ class Reina(discord.Client):
 
     def persona_server(self, sasaran):
         return core.load_gaya(core.get_pilihan_gaya(self.con, self.kunci_gaya(sasaran)))
+
+    async def _voice(self, inter):
+        """Pastikan Hana masuk voice channel yang sama dengan pemanggil."""
+        channel = getattr(getattr(inter.user, "voice", None), "channel", None)
+        if channel is None:
+            raise ValueError("kamu belum masuk voice channel")
+        vc = inter.guild.voice_client
+        if vc is not None and vc.is_connected():
+            if vc.channel != channel:
+                await vc.move_to(channel)
+        else:
+            vc = await channel.connect(self_deaf=True, timeout=20)
+        return vc, channel
+
+    async def _cari_lagu(self, kueri):
+        """Link Spotify diubah jadi judul dulu, lalu dicari di YouTube."""
+        if "open.spotify.com/" in kueri:
+            try:
+                timeout = aiohttp.ClientTimeout(total=10)
+                async with aiohttp.ClientSession(timeout=timeout) as sesi:
+                    async with sesi.get("https://open.spotify.com/oembed", params={"url": kueri}) as resp:
+                        if resp.status == 200:
+                            data = await resp.json(content_type=None)
+                            judul = (data.get("title") or "").strip()
+                            artis = (data.get("author_name") or "").strip()
+                            if judul:
+                                kueri = f"{judul} {artis}".strip()
+            except Exception as exc:
+                print(f"[!] spotify oembed gagal: {type(exc).__name__}: {exc}", flush=True)
+        return await asyncio.to_thread(_info_lagu, kueri)
+
+    async def _putar_antrian(self, guild):
+        data = self.musik.get(guild.id)
+        if not data:
+            return
+        try:
+            while data["antrian"] and not data["stop"]:
+                vc = guild.voice_client
+                if vc is None or not vc.is_connected():
+                    break
+                item = data["antrian"].pop(0)
+                data["sekarang"] = item
+                kanal = data.get("kanal")
+                if kanal:
+                    try:
+                        await kanal.send(f"🎵 **{item['judul']}**")
+                    except Exception:
+                        pass
+                kesalahan = {}
+
+                def setelah(err, _k=kesalahan):
+                    if err:
+                        _k["err"] = err
+
+                try:
+                    audio = discord.FFmpegPCMAudio(
+                        item["url"], before_options=_opsi_ffmpeg(item), options="-vn"
+                    )
+                    vc.play(audio, after=setelah)
+                except Exception as exc:
+                    if kanal:
+                        try:
+                            await kanal.send(f"gagal memutar **{item['judul']}**: `{exc}`")
+                        except Exception:
+                            pass
+                    continue
+                while vc.is_playing() and not data["stop"]:
+                    await asyncio.sleep(1)
+                if data["stop"]:
+                    break
+                if kesalahan.get("err") and kanal:
+                    try:
+                        await kanal.send(f"stream terputus: `{kesalahan['err']}`")
+                    except Exception:
+                        pass
+        finally:
+            data["sekarang"] = None
+            data["tugas"] = None
+            data["stop"] = False
 
     async def jawab(self, channel, user_id, nama, teks, inter=None, gambar=None):
         # Lewat /tanya: kirim sebagai followup supaya "Reina is thinking..." selesai.
