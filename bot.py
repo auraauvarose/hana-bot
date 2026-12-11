@@ -48,6 +48,9 @@ def _opsi_ytdlp(opsi):
         opsi["cookiefile"] = COOKIES_YT
     if os.path.exists(JS_RUNTIME):
         opsi["js_runtimes"] = {"deno": {"path": JS_RUNTIME}}
+    # android_vr tidak mendukung cookies, sedangkan client default mendukung.
+    if "cookiefile" in opsi and opsi.get("extractor_args", {}).get("youtube", {}).get("player_client") == ["android_vr"]:
+        opsi.pop("extractor_args", None)
     return opsi
 DESKRIPSI_DASAR = (
     "Hana — bot AI Discord untuk ngobrol, menjawab pertanyaan, mencari info di internet, "
