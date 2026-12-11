@@ -611,7 +611,7 @@ class Reina(discord.Client):
         async def play_cmd(inter: discord.Interaction, sumber: str):
             await inter.response.defer(thinking=True)
             try:
-                await self._voice(inter)
+                await asyncio.wait_for(self._voice(inter), timeout=60)
             except Exception as exc:
                 await inter.followup.send(f"gagal masuk voice: `{exc}`", ephemeral=True)
                 return
@@ -622,7 +622,7 @@ class Reina(discord.Client):
             data["kanal"] = inter.channel
             data["stop"] = False
             try:
-                items = await self._cari_lagu(sumber)
+                items = await asyncio.wait_for(self._cari_lagu(sumber), timeout=90)
             except Exception as exc:
                 await inter.followup.send(f"gagal cari lagu: `{type(exc).__name__}: {exc}`", ephemeral=True)
                 return
@@ -719,6 +719,19 @@ class Reina(discord.Client):
                 "Dibuat oleh @aquaaqw",
                 ephemeral=True,
             )
+
+        @self.tree.error
+        async def on_tree_error(inter: discord.Interaction, error: app_commands.AppCommandError):
+            print(f"[!] slash error {getattr(inter.command, 'name', '?')}: "
+                  f"{type(error).__name__}: {error}", flush=True)
+            pesan = f"ada error di Hana: `{type(error).__name__}: {error}`"
+            try:
+                if inter.response.is_done():
+                    await inter.followup.send(pesan, ephemeral=True)
+                else:
+                    await inter.response.send_message(pesan, ephemeral=True)
+            except Exception as exc:
+                print(f"[!] gagal lapor error slash: {type(exc).__name__}", flush=True)
 
         await self.sync_kalau_berubah()
         await self.on_ready_pagi()
