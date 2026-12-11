@@ -895,7 +895,7 @@ class Reina(discord.Client):
             if vc.channel != channel:
                 await vc.move_to(channel)
         else:
-            vc = await channel.connect(self_deaf=True, timeout=20)
+            vc = await channel.connect(self_deaf=False, timeout=20)
         return vc, channel
 
     async def _cari_lagu(self, kueri):
