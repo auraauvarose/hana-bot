@@ -51,7 +51,7 @@ INFO_BOT = (
 )
 TOPIK_BOT = re.compile(
     r"\b(bot|hana|ai)(?:nya)?\b"
-    r"|pencipta|pembuat|creator|developer|dibuat oleh|yang bikin|yang buat"
+    r"|pen(?:ci|ti|i)pta|pembuat|creator|developer|dibuat (?:oleh|sama)|yang bikin|yang buat"
     r"|\b(web(?:site)?|situs|domain|repo|github|logo?)(?:nya)?\b"
     r"|siapa (kamu|ai|hana|bot)|kamu siapa",
     re.I,
