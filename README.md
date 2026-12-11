@@ -2,6 +2,13 @@
 
 Bot AI Discord (Hana#7232) — ngobrol, cari info, baca gambar, dokumen, voice, dan reaksi emoji.
 
+## Website
+
+- Situs profil & dasbor log: https://hana.auraauvarose.my.id
+- Kode situs: https://github.com/auraauvarose/hana-web
+
+Situs menampilkan kemampuan bot, daftar perintah, cara pasang, statistik, dan log layanan secara langsung. Repo ini hanya berisi bot Discord-nya.
+
 ## Alur
 
 - Kode di laptop → `git push`.
