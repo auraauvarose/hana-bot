@@ -50,9 +50,9 @@ INFO_BOT = (
     f"Website resmi: {WEB_BOT}"
 )
 TOPIK_BOT = re.compile(
-    r"\b(bot|hana|ai)\b"
+    r"\b(bot|hana|ai)(?:nya)?\b"
     r"|pencipta|pembuat|creator|developer|dibuat oleh|yang bikin|yang buat"
-    r"|\b(web|website|situs|domain|repo|github|logo?)\b"
+    r"|\b(web(?:site)?|situs|domain|repo|github|logo?)(?:nya)?\b"
     r"|siapa (kamu|ai|hana|bot)|kamu siapa",
     re.I,
 )
