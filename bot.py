@@ -270,7 +270,9 @@ def _info_lagu(kueri):
 
 
 def _opsi_ffmpeg(item):
-    """Opsi input ffmpeg: reconnect + UA/Referer dari yt-dlp."""
+    """Opsi input ffmpeg: reconnect + UA/Referer dari yt-dlp (hanya URL remote)."""
+    if str(item.get("url") or "").startswith("/"):
+        return ""
     h = item.get("headers") or {}
     ua = (h.get("User-Agent") or "Mozilla/5.0").replace('"', "")
     opsi = [
