@@ -9,3 +9,6 @@ __pycache__/
 .env
 persona.md
 !assets/profile.png
+
+cookies.txt
+*_cookies.txt

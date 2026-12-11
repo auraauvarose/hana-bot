@@ -38,13 +38,16 @@ GAYA_KETERANGAN = {
 
 URL_REPO = "https://github.com/auraauvarose/hana-bot"
 COOKIES_YT = os.environ.get("HANA_YTDLP_COOKIES", "/opt/ai-bot/cookies.txt")
+JS_RUNTIME = os.environ.get("HANA_JS_RUNTIME", "/opt/ai-bot/bin/deno")
 
 
 def _opsi_ytdlp(opsi):
-    """Pakai cookies YouTube kalau ada; bot-check butuh cookies."""
+    """Pakai cookies + JS runtime kalau ada; bot-check butuh keduanya."""
+    opsi = dict(opsi)
     if os.path.exists(COOKIES_YT):
-        opsi = dict(opsi)
         opsi["cookiefile"] = COOKIES_YT
+    if os.path.exists(JS_RUNTIME):
+        opsi["js_runtimes"] = {"deno": {"path": JS_RUNTIME}}
     return opsi
 DESKRIPSI_DASAR = (
     "Hana — bot AI Discord untuk ngobrol, menjawab pertanyaan, mencari info di internet, "
