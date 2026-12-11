@@ -895,7 +895,7 @@ class Reina(discord.Client):
             if vc.channel != channel:
                 await vc.move_to(channel)
         else:
-            vc = await channel.connect(self_deaf=False, timeout=20)
+            vc = await channel.connect(self_deaf=True, timeout=20)
         return vc, channel
 
     async def _cari_lagu(self, kueri):
@@ -939,9 +939,12 @@ class Reina(discord.Client):
                         _k["err"] = err
 
                 try:
-                    audio = discord.FFmpegPCMAudio(
-                        item["url"], before_options=_opsi_ffmpeg(item), options="-vn"
-                    )
+                    if item["url"].startswith("/") and item["url"].endswith((".webm", ".opus", ".ogg")):
+                        audio = discord.FFmpegOpusAudio(item["url"], codec="copy", options="-vn")
+                    else:
+                        audio = discord.FFmpegPCMAudio(
+                            item["url"], before_options=_opsi_ffmpeg(item), options="-vn"
+                        )
                     vc.play(audio, after=setelah)
                 except Exception as exc:
                     if kanal:
