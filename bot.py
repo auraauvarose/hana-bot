@@ -225,7 +225,7 @@ def _judul_youtube(url):
         return ""
 
 
-_SPOTIFY_POLA = re.compile(r"open\.spotify\.com/(playlist|album)/([A-Za-z0-9]+)")
+_SPOTIFY_POLA = re.compile(r"open\.spotify\.com/(playlist|album|track)/([A-Za-z0-9]+)")
 
 
 def _spotify_daftar(url):
@@ -261,6 +261,7 @@ def _spotify_daftar(url):
             "kueri": f"{judul} {artis}".strip(),
             "web": url,
             "durasi": 0,
+            "preview": ((t.get("audioPreview") or {}).get("url") or ""),
             "belum": True,
         })
     return hasil
@@ -322,8 +323,8 @@ def _hapus_lokal(item):
             pass
 
 
-def _info_lagu(kueri):
-    """Cari stream audio; YouTube dulu, lalu SoundCloud kalau diblokir."""
+def _info_lagu(kueri, preview="", judul=""):
+    """Cari stream audio; YouTube dulu, SoundCloud, lalu preview Spotify."""
     q = kueri.strip()
     langsung = re.search(r"\.(?:mp3|m3u8|aac|ogg|opus|flac|webm)(?:\?|$)", q, re.I)
     if re.match(r"https?://", q, re.I) and langsung:
@@ -363,6 +364,14 @@ def _info_lagu(kueri):
             return _ekstrak_audio(sumber)
         except Exception as exc:
             galat = exc
+    if preview:
+        return {
+            "judul": (judul or q) + " (30 dtk)",
+            "url": preview,
+            "web": "",
+            "durasi": 30,
+            "headers": {},
+        }
     raise galat or ValueError("lagu tidak ditemukan")
 
 
@@ -1036,7 +1045,7 @@ class Reina(discord.Client):
                 kanal = data.get("kanal")
                 if item.get("belum"):
                     try:
-                        item = await asyncio.to_thread(_info_lagu, item["kueri"])
+                        item = await asyncio.to_thread(_info_lagu, item["kueri"], item.get("preview", ""), item.get("judul", ""))
                     except Exception as exc:
                         if kanal:
                             try:
