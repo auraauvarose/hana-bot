@@ -62,68 +62,6 @@ VERSI = baca_versi()
 HARI = ["Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu", "Minggu"]
 BULAN = ["Januari", "Februari", "Maret", "April", "Mei", "Juni", "Juli",
          "Agustus", "September", "Oktober", "November", "Desember"]
-TEMA = {
-    "pagi": [
-        "bersyukur untuk hal kecil yang sering terlewat",
-        "lelah kemarin tidak menghapus usaha yang sudah kamu lakukan",
-        "langkah kecil hari ini lebih berharga dari rencana besar yang tak pernah dimulai",
-        "memberi ruang untuk diri sendiri sebelum memberi untuk orang lain",
-        "harapan yang tidak menuntut hasil instan",
-        "keberanian memulai lagi setelah gagal",
-        "waktu yang terasa cepat dan hal yang benar-benar penting",
-        "memaafkan diri atas hari yang belum sempurna",
-        "kekuatan yang tumbuh diam-diam saat tidak ada yang melihat",
-        "menjaga arah sendiri, bukan membandingkan kecepatan dengan orang lain",
-    ],
-    "malam": [
-        "melepas hal yang belum selesai hari ini",
-        "berterima kasih pada tubuh yang sudah bekerja seharian",
-        "ketenangan yang datang saat berhenti mengendalikan semuanya",
-        "tidur sebagai bentuk percaya bahwa besok masih ada",
-        "memaafkan diri atas kata dan keputusan yang kurang tepat",
-        "hal-hal kecil yang membuat hari ini tetap layak dijalani",
-        "keberanian beristirahat tanpa rasa bersalah",
-        "pikiran yang terlalu ramai dan cara menenangkannya",
-        "orang yang sedang berjuang sendirian malam ini",
-        "cukup untuk hari ini, besok boleh dimulai lagi",
-    ],
-}
-GAYA = [
-    "puitis tapi sederhana",
-    "jujur dan dekat, seperti kakak yang peduli",
-    "reflektif dan tenang",
-    "hangat, tidak menggurui",
-    "sedikit nakal tapi perhatian",
-    "lembut dan menenangkan",
-]
-DETAIL = [
-    "kopi atau teh yang masih hangat",
-    "jadwal yang menumpuk hari ini",
-    "hujan di luar jendela",
-    "perjalanan ke kantor atau sekolah",
-    "notifikasi yang tidak ada habisnya",
-    "kasur yang menunggu untuk dipakai tidur",
-    "langit sebelum matahari terbit",
-    "lampu kamar yang sudah diredupkan",
-    "musik yang diputar pelan",
-    "pesan yang belum sempat dibalas",
-]
-
-
-BENTUK = {
-    "pagi": [
-        "sapaan singkat lalu satu renungan",
-        "tanpa kata 'selamat pagi', langsung ke renungan",
-        "satu pertanyaan lembut untuk pembaca",
-        "cuplikan suasana pagi lalu pesan singkat",
-    ],
-    "malam": [
-        "sapaan singkat lalu ajakan istirahat",
-        "tanpa kata 'selamat malam', langsung ke renungan",
-        "satu pertanyaan lembut sebelum tidur",
-        "cuplikan suasana malam lalu pesan singkat",
-    ],
-}
 KAI = re.compile(
     r"[\U0001F000-\U0001FAFF\u2600-\u27BF\uFE0F\u2B00-\u2BFF]"
 )
@@ -142,21 +80,38 @@ def rapikan_sapaan(teks):
 
 
 def susun_sapaan(label, instruksi, tanggal, sebelumnya=""):
-    """Prompt sapaan dengan tema, gaya, bentuk, dan detail acak supaya tidak berulang."""
-    tema = random.sample(TEMA.get(label, TEMA["pagi"]), 2)
-    penuh = (
-        f"{instruksi}. "
-        f"Renungkan: {tema[0]}; lalu {tema[1]}. "
-        f"Gaya: {random.choice(GAYA)}. "
-        f"Bentuk: {random.choice(BENTUK.get(label, BENTUK['pagi']))}. "
-        f"Sisipkan satu detail keseharian yang nyata: {random.choice(DETAIL)}. "
-        "Tulis maksimal dua kalimat pendek (200 karakter), hangat, dalam, dan relate dengan hidup orang biasa. "
-        "Jangan menulis tanggal atau nama hari. Tanpa emoji, tanpa kaomoji, tanpa emotikon. "
-        "Jangan menyebut dirimu AI atau bot, jangan mengulang pembuka dan kalimat lama."
-    )
+    """Prompt sapaan bebas: tema dipilih model sendiri, bukan daftar tetap."""
+    bagian = [
+        f"{instruksi}.",
+        f"Hari ini {tanggal}.",
+        f"Pilih sendiri satu sudut untuk sapaan {label} ini: segar, tidak klise, dan tidak selalu soal bersyukur. "
+        "Jangan menyuruh pembaca bersyukur. Boleh soal lelah, harapan, hal receh, kesal, humor, "
+        "atau apa pun yang terasa manusiawi, asal tidak merendahkan orang lain dan tidak berbuat jahat.",
+        "Kalau ada hasil pencarian internet, pakai satu hal yang relevan sebagai pemicu; jangan menyalin berita.",
+        "Gaya bebas, hangat, tidak menggurui. Maksimal dua kalimat pendek (200 karakter).",
+        "Tanpa emoji, tanpa kaomoji, tanpa menyebut tanggal atau nama hari, tanpa menyebut dirimu AI atau bot.",
+    ]
     if sebelumnya:
-        penuh += f' Jangan meniru gaya pesan sebelumnya: "{sebelumnya}"'
-    return penuh
+        bagian.append(f'Jangan meniru gaya atau tema pesan sebelumnya: "{sebelumnya}"')
+    return " ".join(bagian)
+
+
+def pilih_kueri_sapaan(label, model, persona):
+    """Model memilih sendiri bahan internet untuk sapaan; "" kalau gagal."""
+    try:
+        kueri = core.ask_llm(
+            [{"role": "user", "text": (
+                f"Untuk sapaan {label} hari ini, pilih satu bahan segar dari internet "
+                "(bukan tema bersyukur, bukan motto klise). "
+                "Balas hanya 2-5 kata kunci pencarian, tanpa tanda kutip dan tanpa penjelasan."
+            )}],
+            "semua orang di server",
+            model=model, persona=persona, maks=32,
+        )
+    except Exception as exc:
+        print(f"[!] sapa {label}: kueri web gagal: {type(exc).__name__}: {exc}", flush=True)
+        return ""
+    return " ".join((kueri or "").replace('"', " ").split())[:120]
 
 def cari_anggota(guild, nama):
     """Cocokkan username/display name (case-insensitive, boleh tanpa titik awal)."""
@@ -792,6 +747,14 @@ class Reina(discord.Client):
             except OSError:
                 sebelumnya = ""
             tanggal = f"{HARI[sekarang.weekday()]}, {sekarang.day} {BULAN[sekarang.month - 1]} {sekarang.year}"
+            model = self.model_server(channel)
+            persona = self.persona_server(channel)
+            kueri = pilih_kueri_sapaan(label, model, persona) or "berita ringan Indonesia hari ini"
+            sumber = core.cari_web(kueri)
+            if sumber:
+                print(f"[~] sapa {label}: bahan web '{kueri}' ({len(sumber)} karakter)", flush=True)
+            else:
+                print(f"[!] sapa {label}: pencarian web kosong/gagal ('{kueri}')", flush=True)
             penuh = susun_sapaan(label, prompt, tanggal, sebelumnya)
             if tag:
                 penuh += (
@@ -801,8 +764,10 @@ class Reina(discord.Client):
             pesan = core.ask_gemini(
                 [{"role": "user", "text": penuh}],
                 "semua orang di server",
-                model=self.model_server(channel),
-                persona=self.persona_server(channel),
+                model=model,
+                persona=persona,
+                sumber=sumber,
+                sitasi=False,
             )
             if pesan:
                 pesan = rapikan_sapaan(pesan)
