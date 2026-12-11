@@ -164,6 +164,34 @@ def _ekstrak_audio(q):
     }
 
 
+def _ekstrak_soundcloud(q, batas=8):
+    """Ambil hasil SoundCloud pertama yang bukan DRM (DRM bikin queue mati)."""
+    import yt_dlp
+
+    opsi = {
+        "quiet": True,
+        "no_warnings": True,
+        "ignoreerrors": True,
+        "extract_flat": True,
+        "skip_download": True,
+        "playlistend": batas,
+    }
+    with yt_dlp.YoutubeDL(opsi) as ydl:
+        info = ydl.extract_info(f"scsearch{batas}:{q}", download=False) or {}
+    galat = None
+    for entry in info.get("entries") or []:
+        if not entry:
+            continue
+        url = entry.get("webpage_url") or entry.get("url")
+        if not url:
+            continue
+        try:
+            return _ekstrak_audio(url)
+        except Exception as exc:
+            galat = exc
+    raise galat or ValueError("SoundCloud tidak punya stream yang bisa diputar")
+
+
 def _id_youtube(q):
     m = re.search(r"(?:v=|youtu\.be/|/shorts/)([A-Za-z0-9_-]{11})", q)
     return m.group(1) if m else ""
@@ -360,12 +388,17 @@ def _info_lagu(kueri, preview="", judul=""):
             # Video yang sudah ketemu dicoba langsung: search YouTube bisa
             # kena bot-check walau ID-nya valid, dan SoundCloud sering DRM.
             percobaan = ([f"https://www.youtube.com/watch?v={vid}"] if vid else [])
-            percobaan += [f"ytsearch1:{q}", f"scsearch1:{q}"]
+            percobaan += [f"ytsearch1:{q}"]
 
     galat = None
     for sumber in percobaan:
         try:
             return _ekstrak_audio(sumber)
+        except Exception as exc:
+            galat = exc
+    if not re.match(r"https?://", q, re.I):
+        try:
+            return _ekstrak_soundcloud(q)
         except Exception as exc:
             galat = exc
     if preview:
