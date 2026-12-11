@@ -37,6 +37,15 @@ GAYA_KETERANGAN = {
 }
 
 URL_REPO = "https://github.com/auraauvarose/hana-bot"
+COOKIES_YT = os.environ.get("HANA_YTDLP_COOKIES", "/opt/ai-bot/cookies.txt")
+
+
+def _opsi_ytdlp(opsi):
+    """Pakai cookies YouTube kalau ada; bot-check butuh cookies."""
+    if os.path.exists(COOKIES_YT):
+        opsi = dict(opsi)
+        opsi["cookiefile"] = COOKIES_YT
+    return opsi
 DESKRIPSI_DASAR = (
     "Hana — bot AI Discord untuk ngobrol, menjawab pertanyaan, mencari info di internet, "
     "membaca gambar, membuat dan mengedit dokumen, serta membalas dengan suara. "
@@ -141,7 +150,7 @@ def _ekstrak_audio(q):
         "default_search": "ytsearch1",
         "extractor_args": {"youtube": {"player_client": ["android_vr"]}},
     }
-    with yt_dlp.YoutubeDL(opsi) as ydl:
+    with yt_dlp.YoutubeDL(_opsi_ytdlp(opsi)) as ydl:
         info = ydl.extract_info(q, download=False)
     if not info:
         raise ValueError("hasil kosong")
@@ -202,7 +211,7 @@ def _cari_video_id(q):
     import yt_dlp
 
     opsi = {"quiet": True, "no_warnings": True, "extract_flat": True, "skip_download": True}
-    with yt_dlp.YoutubeDL(opsi) as ydl:
+    with yt_dlp.YoutubeDL(_opsi_ytdlp(opsi)) as ydl:
         info = ydl.extract_info(f"ytsearch1:{q}", download=False)
     isi = (info.get("entries") or [None])[0]
     if not isi:
