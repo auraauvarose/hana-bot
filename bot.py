@@ -388,6 +388,8 @@ def _hapus_lokal(item):
 def _info_lagu(kueri, preview="", judul=""):
     """Cari stream audio; YouTube dulu, SoundCloud, lalu preview Spotify."""
     q = kueri.strip()
+    vid = ""
+    galat = None
     langsung = re.search(r"\.(?:mp3|m3u8|aac|ogg|opus|flac|webm)(?:\?|$)", q, re.I)
     if re.match(r"https?://", q, re.I) and langsung:
         return {
@@ -414,6 +416,10 @@ def _info_lagu(kueri, preview="", judul=""):
                 return _cosmicx(vid, judul, durasi)
             except Exception as exc:
                 print(f"[!] cosmicx {vid} gagal: {type(exc).__name__}: {exc}", flush=True)
+            try:
+                return _ekstrak_ytsp(vid, judul, durasi)
+            except Exception as exc:
+                galat = exc
         if re.match(r"https?://", q, re.I):
             percobaan = [q]
             if judul:
@@ -424,15 +430,9 @@ def _info_lagu(kueri, preview="", judul=""):
             percobaan = ([f"https://www.youtube.com/watch?v={vid}"] if vid else [])
             percobaan += [f"ytsearch1:{q}"]
 
-    galat = None
     for sumber in percobaan:
         try:
             return _ekstrak_audio(sumber)
-        except Exception as exc:
-            galat = exc
-    if vid:
-        try:
-            return _ekstrak_ytsp(vid, judul, durasi)
         except Exception as exc:
             galat = exc
     if not re.match(r"https?://", q, re.I):
