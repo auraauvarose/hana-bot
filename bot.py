@@ -43,6 +43,20 @@ DESKRIPSI_DASAR = (
     "Ketik /help untuk daftar perintah. Dibuat oleh @aquaaqw"
 )
 
+WEB_BOT = "https://hana.auraauvarose.my.id/"
+WEB_BASE = WEB_BOT.rstrip("/")
+INFO_BOT = (
+    "\n\nFakta tentang dirimu: namamu Hana, bot AI Discord buatan @aquaaqw. "
+    f"Website resmi: {WEB_BOT}"
+)
+TOPIK_BOT = re.compile(
+    r"\b(bot|hana|ai)\b"
+    r"|pencipta|pembuat|creator|developer|dibuat oleh|yang bikin|yang buat"
+    r"|\b(web|website|situs|domain|repo|github|logo?)\b"
+    r"|siapa (kamu|ai|hana|bot)|kamu siapa",
+    re.I,
+)
+
 
 def baca_versi():
     for path in ("/var/lib/ai-bot/version", "/opt/ai-bot/VERSION"):
@@ -650,12 +664,13 @@ class Reina(discord.Client):
                 pass
         core.ingat(self.con, user_id, nama, "user", teks)
         sumber = core.cari_web(teks) if len(teks) >= 12 else ""
+        persona = (self.persona_server(channel) or core.load_persona()) + INFO_BOT
         try:
             balas = core.ask_gemini(
                 core.riwayat(self.con, user_id),
                 nama,
                 model=self.model_server(channel),
-                persona=self.persona_server(channel),
+                persona=persona,
                 gambar=gambar,
                 sumber=sumber,
             )
@@ -664,6 +679,8 @@ class Reina(discord.Client):
             balas = ""
         if not balas:
             balas = "maaf sayang, aku bingung sebentar tadi. coba ulang ya?"
+        if TOPIK_BOT.search(teks) and WEB_BASE not in balas:
+            balas = f"{balas.rstrip()}\n\n{WEB_BOT}"
         core.ingat(self.con, user_id, nama, "model", balas)
         for i in range(0, len(balas), 1900):
             await kirim(balas[i : i + 1900])
