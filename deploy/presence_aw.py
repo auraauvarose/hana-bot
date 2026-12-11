@@ -10,6 +10,7 @@ import aiohttp
 import discord
 
 REPO = "https://github.com/auraauvarose/hana-bot"
+WEB = "https://hana.auraauvarose.my.id"
 TOKEN = os.environ["AW_TOKEN"].strip()
 APP_ID = int(os.environ.get("PRESENCE_APP_ID", "1580135849012633732"))
 ASSET = os.environ.get("ACTIVITY_ASSET", "").strip()
@@ -126,12 +127,12 @@ class Presence(discord.Client):
             details=detail,
             state=state,
             details_url=REPO,
-            state_url=REPO,
+            state_url=WEB,
             application_id=APP_ID,
             timestamps=discord.ActivityTimestamps(start=MULAI),
             buttons=[
                 discord.ActivityButton(label="GitHub", url=REPO),
-                discord.ActivityButton(label="Hana", url="https://discord.com/users/1573994306413404190"),
+                discord.ActivityButton(label="Web Hana", url=WEB),
             ],
         )
         if self.asset is None:
