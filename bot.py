@@ -164,6 +164,51 @@ def _ekstrak_audio(q):
     }
 
 
+def _id_youtube(q):
+    m = re.search(r"(?:v=|youtu\.be/|/shorts/)([A-Za-z0-9_-]{11})", q)
+    return m.group(1) if m else ""
+
+
+def _cari_video_id(q):
+    """Cari videoId YouTube tanpa menarik stream (aman dari bot-check)."""
+    import yt_dlp
+
+    opsi = {"quiet": True, "no_warnings": True, "extract_flat": True, "skip_download": True}
+    with yt_dlp.YoutubeDL(opsi) as ydl:
+        info = ydl.extract_info(f"ytsearch1:{q}", download=False)
+    isi = (info.get("entries") or [None])[0]
+    if not isi:
+        return None
+    return isi.get("id"), isi.get("title") or q, isi.get("duration") or 0
+
+
+def _cosmicx(vid, judul="", durasi=0):
+    """Ambil audio lewat api.cosmicx.fun (proxy YouTube, tahan Cloudflare)."""
+    from curl_cffi import requests as creq
+
+    os.makedirs("/tmp/hana_music", exist_ok=True)
+    hdr = {"Origin": "https://music.cosmicx.fun", "Referer": "https://music.cosmicx.fun/"}
+    sesi = creq.Session(impersonate="chrome")
+    tiket = sesi.post(
+        "https://api.cosmicx.fun/api/stream-ticket",
+        json={"videoId": vid, "quality": "high"},
+        headers=hdr,
+        timeout=15,
+    )
+    tiket.raise_for_status()
+    sid = (tiket.json() or {}).get("sid")
+    if not sid:
+        raise ValueError("tiket cosmicx kosong")
+    resp = sesi.get(f"https://api.cosmicx.fun/api/s/{sid}", headers=hdr, timeout=45)
+    if resp.status_code != 200 or len(resp.content) < 20000:
+        raise ValueError(f"cosmicx stream {resp.status_code} ({len(resp.content)} B)")
+    path = f"/tmp/hana_music/{vid}.webm"
+    with open(path, "wb") as f:
+        f.write(resp.content)
+    return {"judul": judul or vid, "url": path, "web": "https://music.cosmicx.fun/",
+            "durasi": durasi, "headers": {}}
+
+
 def _judul_youtube(url):
     """Ambil judul video tanpa menyentuh stream (buat cadangan SoundCloud)."""
     import json
@@ -193,16 +238,27 @@ def _info_lagu(kueri):
             "headers": {},
         }
 
-    percobaan = []
-    if re.match(r"https?://", q, re.I):
-        percobaan.append(q)
-        if re.search(r"(youtube\.com|youtu\.be)/", q, re.I):
-            judul = _judul_youtube(q)
-            if judul:
-                percobaan.append(f"scsearch1:{judul}")
+    # YouTube: coba cosmicx dulu (proxy milik pihak ketiga), lalu yt-dlp/SoundCloud.
+    if re.match(r"https?://", q, re.I) and not re.search(r"(youtube\.com|youtu\.be)/", q, re.I):
+        percobaan = [q]
     else:
-        percobaan.append(f"ytsearch1:{q}")
-        percobaan.append(f"scsearch1:{q}")
+        vid = _id_youtube(q)
+        judul = _judul_youtube(q) if vid else ""
+        durasi = 0
+        if not vid:
+            cari = _cari_video_id(q)
+            if cari:
+                vid, judul, durasi = cari
+        if vid:
+            try:
+                return _cosmicx(vid, judul, durasi)
+            except Exception as exc:
+                print(f"[!] cosmicx {vid} gagal: {type(exc).__name__}: {exc}", flush=True)
+        percobaan = [f"ytsearch1:{q}" if not re.match(r"https?://", q, re.I) else q]
+        if not re.match(r"https?://", q, re.I):
+            percobaan.append(f"scsearch1:{q}")
+        elif judul:
+            percobaan.append(f"scsearch1:{judul}")
 
     galat = None
     for sumber in percobaan:
@@ -902,6 +958,12 @@ class Reina(discord.Client):
                     except Exception:
                         pass
         finally:
+            sekarang = data.get("sekarang") or {}
+            if str(sekarang.get("url", "")).startswith("/tmp/hana_music/"):
+                try:
+                    os.remove(sekarang["url"])
+                except OSError:
+                    pass
             data["sekarang"] = None
             data["tugas"] = None
             data["stop"] = False
