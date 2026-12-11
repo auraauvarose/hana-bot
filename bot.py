@@ -173,6 +173,31 @@ def _ekstrak_audio(q):
     }
 
 
+def _ekstrak_ytsp(vid, judul="", durasi=0):
+    """Ambil audio official lewat ytsp-api (keyless, proxy audio)."""
+    import json
+    from urllib.request import Request, urlopen
+
+    url = f"https://ytsp-api.pgwiz.cloud/stream/{vid}?quality=audio"
+    req = Request(url, headers={"User-Agent": "Mozilla/5.0"})
+    with urlopen(req, timeout=30) as res:
+        info = json.load(res)
+    proxy = info.get("proxy_url")
+    if not proxy:
+        raise ValueError("ytsp tidak mengembalikan proxy audio")
+    detik = info.get("duration") or durasi or 0
+    if isinstance(detik, str) and ":" in detik:
+        bagian = [int(x) for x in detik.split(":") if x.isdigit()]
+        detik = sum(n * 60 ** i for i, n in enumerate(reversed(bagian)))
+    return {
+        "judul": info.get("title") or judul or vid,
+        "url": "https://ytsp-api.pgwiz.cloud" + proxy,
+        "web": f"https://youtu.be/{vid}",
+        "durasi": int(detik or 0),
+        "headers": {},
+    }
+
+
 def _ekstrak_soundcloud(q, batas=8):
     """Ambil hasil SoundCloud pertama yang bukan DRM (DRM bikin queue mati)."""
     import yt_dlp
@@ -403,6 +428,11 @@ def _info_lagu(kueri, preview="", judul=""):
     for sumber in percobaan:
         try:
             return _ekstrak_audio(sumber)
+        except Exception as exc:
+            galat = exc
+    if vid:
+        try:
+            return _ekstrak_ytsp(vid, judul, durasi)
         except Exception as exc:
             galat = exc
     if not re.match(r"https?://", q, re.I):
