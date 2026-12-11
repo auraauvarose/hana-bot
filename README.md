@@ -35,3 +35,10 @@ Setelah itu cukup push; VPS menyusul sendiri.
     pip install -r requirements.txt
 
 > Deploy otomatis: VPS cek `origin/main` tiap 3 menit.
+
+## Musik & cookies YouTube
+
+- Cookies Netscape opsional di `/opt/ai-bot/cookies.txt`, mode `600`, owner `aibot` (jangan commit).
+- Path bisa diganti lewat `HANA_YTDLP_COOKIES`.
+- yt-dlp butuh JS runtime untuk challenge YouTube: Deno di `/opt/ai-bot/bin/deno` (bisa diganti lewat `HANA_JS_RUNTIME`).
+- Tanpa cookies/Deno, bot tetap memakai ytsp-api; cookies dipakai untuk fallback yt-dlp.
