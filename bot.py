@@ -37,6 +37,7 @@ GAYA_KETERANGAN = {
 }
 
 URL_REPO = "https://github.com/auraauvarose/hana-bot"
+HAPUS_PESAN = int(os.environ.get("HANA_HAPUS_PESAN", "300"))  # detik; 0 = jangan hapus
 COOKIES_YT = os.environ.get("HANA_YTDLP_COOKIES", "/opt/ai-bot/cookies.txt")
 JS_RUNTIME = os.environ.get("HANA_JS_RUNTIME", "/opt/ai-bot/bin/deno")
 
@@ -634,10 +635,13 @@ class Reina(discord.Client):
             data["antrian"].extend(items)
             if len(items) > 1:
                 await inter.followup.send(
-                    f"antre playlist (acak): **{items[0]['judul']}** +{len(items) - 1} lagu"
+                    f"antre playlist (acak): **{items[0]['judul']}** +{len(items) - 1} lagu",
+                    delete_after=HAPUS_PESAN or None,
                 )
             else:
-                await inter.followup.send(f"antre: **{items[0]['judul']}**")
+                await inter.followup.send(
+                    f"antre: **{items[0]['judul']}**", delete_after=HAPUS_PESAN or None
+                )
             if data.get("tugas") is None or data["tugas"].done():
                 data["tugas"] = asyncio.create_task(self._putar_antrian(inter.guild))
 
@@ -1154,14 +1158,14 @@ class Reina(discord.Client):
                         if kanal:
                             try:
                                 alasan = " ".join(str(exc).split())[:160]
-                                await kanal.send(f"⏭️ lewati **{item.get('judul')}** — `{alasan}`")
+                                await kanal.send(f"⏭️ lewati **{item.get('judul')}** — `{alasan}`", delete_after=HAPUS_PESAN or None)
                             except Exception:
                                 pass
                         continue
                 data["sekarang"] = item
                 if kanal:
                     try:
-                        await kanal.send(f"🎵 **{item['judul']}**")
+                        await kanal.send(f"🎵 **{item['judul']}**", delete_after=HAPUS_PESAN or None)
                     except Exception:
                         pass
                 kesalahan = {}
@@ -1182,7 +1186,7 @@ class Reina(discord.Client):
                     _hapus_lokal(item)
                     if kanal:
                         try:
-                            await kanal.send(f"gagal memutar **{item['judul']}**: `{exc}`")
+                            await kanal.send(f"gagal memutar **{item['judul']}**: `{exc}`", delete_after=HAPUS_PESAN or None)
                         except Exception:
                             pass
                     continue
@@ -1193,7 +1197,7 @@ class Reina(discord.Client):
                     break
                 if kesalahan.get("err") and kanal:
                     try:
-                        await kanal.send(f"stream terputus: `{kesalahan['err']}`")
+                        await kanal.send(f"stream terputus: `{kesalahan['err']}`", delete_after=HAPUS_PESAN or None)
                     except Exception:
                         pass
         finally:
