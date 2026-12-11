@@ -352,11 +352,15 @@ def _info_lagu(kueri, preview="", judul=""):
                 return _cosmicx(vid, judul, durasi)
             except Exception as exc:
                 print(f"[!] cosmicx {vid} gagal: {type(exc).__name__}: {exc}", flush=True)
-        percobaan = [f"ytsearch1:{q}" if not re.match(r"https?://", q, re.I) else q]
-        if not re.match(r"https?://", q, re.I):
-            percobaan.append(f"scsearch1:{q}")
-        elif judul:
-            percobaan.append(f"scsearch1:{judul}")
+        if re.match(r"https?://", q, re.I):
+            percobaan = [q]
+            if judul:
+                percobaan.append(f"scsearch1:{judul}")
+        else:
+            # Video yang sudah ketemu dicoba langsung: search YouTube bisa
+            # kena bot-check walau ID-nya valid, dan SoundCloud sering DRM.
+            percobaan = ([f"https://www.youtube.com/watch?v={vid}"] if vid else [])
+            percobaan += [f"ytsearch1:{q}", f"scsearch1:{q}"]
 
     galat = None
     for sumber in percobaan:
@@ -1049,7 +1053,8 @@ class Reina(discord.Client):
                     except Exception as exc:
                         if kanal:
                             try:
-                                await kanal.send(f"gagal cari **{item.get('judul')}**: `{exc}`")
+                                alasan = " ".join(str(exc).split())[:160]
+                                await kanal.send(f"⏭️ lewati **{item.get('judul')}** — `{alasan}`")
                             except Exception:
                                 pass
                         continue
