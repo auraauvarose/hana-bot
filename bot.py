@@ -225,6 +225,103 @@ def _judul_youtube(url):
         return ""
 
 
+_SPOTIFY_POLA = re.compile(r"open\.spotify\.com/(playlist|album)/([A-Za-z0-9]+)")
+
+
+def _spotify_daftar(url):
+    """Baca daftar track playlist/album Spotify dari halaman embed publik."""
+    import json
+    from curl_cffi import requests as creq
+
+    m = _SPOTIFY_POLA.search(url)
+    if not m:
+        return []
+    jenis, sid = m.group(1), m.group(2)
+    try:
+        html = creq.get(
+            f"https://open.spotify.com/embed/{jenis}/{sid}",
+            impersonate="chrome", timeout=20,
+            headers={"Accept-Language": "en"},
+        ).text
+        mulai = html.find('"trackList":')
+        if mulai < 0:
+            return []
+        tracks, _ = json.JSONDecoder().raw_decode(html, mulai + len('"trackList":'))
+    except Exception as exc:
+        print(f"[!] spotify {jenis} {sid}: {type(exc).__name__}: {exc}", flush=True)
+        return []
+    hasil = []
+    for t in (tracks or [])[:100]:
+        judul = (t.get("title") or "").strip()
+        artis = (t.get("subtitle") or "").strip()
+        if not judul:
+            continue
+        hasil.append({
+            "judul": f"{judul} - {artis}" if artis else judul,
+            "kueri": f"{judul} {artis}".strip(),
+            "web": url,
+            "durasi": 0,
+            "belum": True,
+        })
+    return hasil
+
+
+def _daftar_playlist(kueri):
+    """Kembalikan daftar lagu kalau URL-nya playlist; selain itu []."""
+    q = (kueri or "").strip()
+    if "open.spotify.com/" in q:
+        return _spotify_daftar(q)
+    if not re.match(r"https?://", q, re.I):
+        return []
+    eksplisit = bool(re.search(r"[?&]list=|/playlist|/sets/|/album/", q, re.I))
+    if not eksplisit:
+        return []
+    import yt_dlp
+
+    opsi = {
+        "quiet": True,
+        "no_warnings": True,
+        "extract_flat": True,
+        "skip_download": True,
+        "noplaylist": False,
+        "playlistend": 100,
+    }
+    try:
+        with yt_dlp.YoutubeDL(opsi) as ydl:
+            info = ydl.extract_info(q, download=False)
+    except Exception as exc:
+        print(f"[!] playlist {q[:60]}: {type(exc).__name__}: {exc}", flush=True)
+        return []
+    hasil = []
+    for e in (info.get("entries") or [])[:100]:
+        if not e:
+            continue
+        judul = (e.get("title") or "").strip()
+        url = e.get("url") or e.get("webpage_url") or ""
+        vid = e.get("id")
+        if not str(url).startswith("http") and vid:
+            url = f"https://www.youtube.com/watch?v={vid}"
+        if not url and not judul:
+            continue
+        hasil.append({
+            "judul": judul or url,
+            "kueri": url or judul,
+            "web": url,
+            "durasi": e.get("duration") or 0,
+            "belum": True,
+        })
+    return hasil
+
+
+def _hapus_lokal(item):
+    url = str((item or {}).get("url") or "")
+    if url.startswith("/tmp/hana_music/"):
+        try:
+            os.remove(url)
+        except OSError:
+            pass
+
+
 def _info_lagu(kueri):
     """Cari stream audio; YouTube dulu, lalu SoundCloud kalau diblokir."""
     q = kueri.strip()
@@ -414,7 +511,7 @@ class Reina(discord.Client):
                 return
             await inter.followup.send(f"masuk ke {channel.mention} ya. pakai `/play` buat musik.")
 
-        @self.tree.command(name="play", description="Putar musik: judul, link YouTube/SoundCloud/Spotify, atau URL radio")
+        @self.tree.command(name="play", description="Putar musik/playlist: judul, link YouTube/Spotify/SoundCloud")
         @app_commands.describe(sumber="Judul lagu atau link")
         @app_commands.guild_only()
         async def play_cmd(inter: discord.Interaction, sumber: str):
@@ -431,12 +528,20 @@ class Reina(discord.Client):
             data["kanal"] = inter.channel
             data["stop"] = False
             try:
-                item = await self._cari_lagu(sumber)
+                items = await self._cari_lagu(sumber)
             except Exception as exc:
                 await inter.followup.send(f"gagal cari lagu: `{type(exc).__name__}: {exc}`", ephemeral=True)
                 return
-            data["antrian"].append(item)
-            await inter.followup.send(f"antre: **{item['judul']}**")
+            if not items:
+                await inter.followup.send("lagu tidak ditemukan.", ephemeral=True)
+                return
+            data["antrian"].extend(items)
+            if len(items) > 1:
+                await inter.followup.send(
+                    f"antre playlist: **{items[0]['judul']}** +{len(items) - 1} lagu"
+                )
+            else:
+                await inter.followup.send(f"antre: **{items[0]['judul']}**")
             if data.get("tugas") is None or data["tugas"].done():
                 data["tugas"] = asyncio.create_task(self._putar_antrian(inter.guild))
 
@@ -492,7 +597,7 @@ class Reina(discord.Client):
                 "`/type-voice` — pilih mesin suara\n"
                 "`/stop-voice` — matikan suara\n"
                 "`/join` — masuk ke voice channel kamu\n"
-                "`/play` — putar musik (judul/link YouTube, Spotify, radio)\n"
+                "`/play` — putar musik/playlist (YouTube, Spotify, SoundCloud)\n"
                 "`/skip` — lewati lagu\n"
                 "`/stop` — hentikan musik\n"
                 "`/leave` — keluar dari voice\n"
@@ -899,7 +1004,10 @@ class Reina(discord.Client):
         return vc, channel
 
     async def _cari_lagu(self, kueri):
-        """Link Spotify diubah jadi judul dulu, lalu dicari di YouTube."""
+        """Kembalikan list lagu; URL playlist diurai dulu."""
+        daftar = await asyncio.to_thread(_daftar_playlist, kueri)
+        if daftar:
+            return daftar
         if "open.spotify.com/" in kueri:
             try:
                 timeout = aiohttp.ClientTimeout(total=10)
@@ -913,7 +1021,7 @@ class Reina(discord.Client):
                                 kueri = f"{judul} {artis}".strip()
             except Exception as exc:
                 print(f"[!] spotify oembed gagal: {type(exc).__name__}: {exc}", flush=True)
-        return await asyncio.to_thread(_info_lagu, kueri)
+        return [await asyncio.to_thread(_info_lagu, kueri)]
 
     async def _putar_antrian(self, guild):
         data = self.musik.get(guild.id)
@@ -925,8 +1033,18 @@ class Reina(discord.Client):
                 if vc is None or not vc.is_connected():
                     break
                 item = data["antrian"].pop(0)
-                data["sekarang"] = item
                 kanal = data.get("kanal")
+                if item.get("belum"):
+                    try:
+                        item = await asyncio.to_thread(_info_lagu, item["kueri"])
+                    except Exception as exc:
+                        if kanal:
+                            try:
+                                await kanal.send(f"gagal cari **{item.get('judul')}**: `{exc}`")
+                            except Exception:
+                                pass
+                        continue
+                data["sekarang"] = item
                 if kanal:
                     try:
                         await kanal.send(f"🎵 **{item['judul']}**")
@@ -947,6 +1065,7 @@ class Reina(discord.Client):
                         )
                     vc.play(audio, after=setelah)
                 except Exception as exc:
+                    _hapus_lokal(item)
                     if kanal:
                         try:
                             await kanal.send(f"gagal memutar **{item['judul']}**: `{exc}`")
@@ -955,6 +1074,7 @@ class Reina(discord.Client):
                     continue
                 while vc.is_playing() and not data["stop"]:
                     await asyncio.sleep(1)
+                _hapus_lokal(item)
                 if data["stop"]:
                     break
                 if kesalahan.get("err") and kanal:
@@ -963,12 +1083,7 @@ class Reina(discord.Client):
                     except Exception:
                         pass
         finally:
-            sekarang = data.get("sekarang") or {}
-            if str(sekarang.get("url", "")).startswith("/tmp/hana_music/"):
-                try:
-                    os.remove(sekarang["url"])
-                except OSError:
-                    pass
+            _hapus_lokal(data.get("sekarang") or {})
             data["sekarang"] = None
             data["tugas"] = None
             data["stop"] = False
