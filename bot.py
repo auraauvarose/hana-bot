@@ -679,7 +679,8 @@ class Reina(discord.Client):
             balas = ""
         if not balas:
             balas = "maaf sayang, aku bingung sebentar tadi. coba ulang ya?"
-        if TOPIK_BOT.search(teks) and WEB_BASE not in balas:
+        baris_akhir = balas.rstrip().splitlines()[-1] if balas.strip() else ""
+        if TOPIK_BOT.search(teks) and WEB_BASE not in baris_akhir:
             balas = f"{balas.rstrip()}\n\n{WEB_BOT}"
         core.ingat(self.con, user_id, nama, "model", balas)
         for i in range(0, len(balas), 1900):
