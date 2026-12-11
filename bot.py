@@ -103,15 +103,16 @@ def pilih_kueri_sapaan(label, model, persona):
             [{"role": "user", "text": (
                 f"Untuk sapaan {label} hari ini, pilih satu bahan segar dari internet "
                 "(bukan tema bersyukur, bukan motto klise). "
-                "Balas hanya 2-5 kata kunci pencarian, tanpa tanda kutip dan tanpa penjelasan."
+                "Balas hanya 2-5 kata kunci pencarian, tanpa tanda kutip, tanpa emoji, dan tanpa penjelasan."
             )}],
             "semua orang di server",
-            model=model, persona=persona, maks=32,
+            model=model, persona=persona, maks=160,
         )
     except Exception as exc:
         print(f"[!] sapa {label}: kueri web gagal: {type(exc).__name__}: {exc}", flush=True)
         return ""
-    return " ".join((kueri or "").replace('"', " ").split())[:120]
+    kueri = re.sub(r"[^\w\s-]", " ", KAI.sub("", kueri or ""))
+    return " ".join(kueri.split())[:120]
 
 def cari_anggota(guild, nama):
     """Cocokkan username/display name (case-insensitive, boleh tanpa titik awal)."""
