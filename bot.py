@@ -627,10 +627,13 @@ class Reina(discord.Client):
             if not items:
                 await inter.followup.send("lagu tidak ditemukan.", ephemeral=True)
                 return
+            if len(items) > 1:
+                # Playlist jangan diputar urut nomor; acak sejak masuk antrean.
+                random.shuffle(items)
             data["antrian"].extend(items)
             if len(items) > 1:
                 await inter.followup.send(
-                    f"antre playlist: **{items[0]['judul']}** +{len(items) - 1} lagu"
+                    f"antre playlist (acak): **{items[0]['judul']}** +{len(items) - 1} lagu"
                 )
             else:
                 await inter.followup.send(f"antre: **{items[0]['judul']}**")
@@ -647,6 +650,17 @@ class Reina(discord.Client):
                 return
             vc.stop()
             await inter.followup.send("lanjut ke lagu berikutnya.")
+
+        @self.tree.command(name="acak", description="Acak urutan antrean musik")
+        @app_commands.guild_only()
+        async def acak_cmd(inter: discord.Interaction):
+            await inter.response.defer(thinking=True)
+            data = self.musik.get(inter.guild.id)
+            if not data or len(data["antrian"]) < 2:
+                await inter.followup.send("antrean belum cukup buat diacak.", ephemeral=True)
+                return
+            random.shuffle(data["antrian"])
+            await inter.followup.send(f"antrean diacak: **{len(data['antrian'])}** lagu.")
 
         @self.tree.command(name="stop", description="Hentikan musik dan kosongkan antrean")
         @app_commands.guild_only()
@@ -690,6 +704,7 @@ class Reina(discord.Client):
                 "`/stop-voice` — matikan suara\n"
                 "`/join` — masuk ke voice channel kamu\n"
                 "`/play` — putar musik/playlist (YouTube, Spotify, SoundCloud)\n"
+                "`/acak` — acak urutan antrean musik\n"
                 "`/skip` — lewati lagu\n"
                 "`/stop` — hentikan musik\n"
                 "`/leave` — keluar dari voice\n"
