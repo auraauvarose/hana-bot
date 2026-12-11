@@ -42,6 +42,15 @@ COOKIES_YT = os.environ.get("HANA_YTDLP_COOKIES", "/opt/ai-bot/cookies.txt")
 JS_RUNTIME = os.environ.get("HANA_JS_RUNTIME", "/opt/ai-bot/bin/deno")
 
 
+async def kirim_hapus(inter, teks, **kw):
+    """followup.send() tidak punya delete_after; kirim lalu suruh hapus sendiri."""
+    kw.pop("delete_after", None)
+    pesan = await inter.followup.send(teks, wait=True, **kw)
+    if HAPUS_PESAN:
+        await pesan.delete(delay=HAPUS_PESAN)
+    return pesan
+
+
 def _opsi_ytdlp(opsi):
     """Pakai cookies + JS runtime kalau ada; bot-check butuh keduanya."""
     opsi = dict(opsi)
@@ -603,7 +612,7 @@ class Reina(discord.Client):
             except Exception as exc:
                 await inter.followup.send(f"gagal masuk voice: `{exc}`", ephemeral=True)
                 return
-            await inter.followup.send(f"masuk ke {channel.mention} ya. pakai `/play` buat musik.")
+            await kirim_hapus(inter, f"masuk ke {channel.mention} ya. pakai `/play` buat musik.")
 
         @self.tree.command(name="play", description="Putar musik/playlist: judul, link YouTube/Spotify/SoundCloud")
         @app_commands.describe(sumber="Judul lagu atau link")
@@ -634,14 +643,12 @@ class Reina(discord.Client):
                 random.shuffle(items)
             data["antrian"].extend(items)
             if len(items) > 1:
-                await inter.followup.send(
+                await kirim_hapus(
+                    inter,
                     f"antre playlist (acak): **{items[0]['judul']}** +{len(items) - 1} lagu",
-                    delete_after=HAPUS_PESAN or None,
                 )
             else:
-                await inter.followup.send(
-                    f"antre: **{items[0]['judul']}**", delete_after=HAPUS_PESAN or None
-                )
+                await kirim_hapus(inter, f"antre: **{items[0]['judul']}**")
             if data.get("tugas") is None or data["tugas"].done():
                 data["tugas"] = asyncio.create_task(self._putar_antrian(inter.guild))
 
@@ -654,7 +661,7 @@ class Reina(discord.Client):
                 await inter.followup.send("lagi tidak memutar apa-apa.", ephemeral=True)
                 return
             vc.stop()
-            await inter.followup.send("lanjut ke lagu berikutnya.")
+            await kirim_hapus(inter, "lanjut ke lagu berikutnya.")
 
         @self.tree.command(name="acak", description="Acak urutan antrean musik")
         @app_commands.guild_only()
@@ -665,7 +672,7 @@ class Reina(discord.Client):
                 await inter.followup.send("antrean belum cukup buat diacak.", ephemeral=True)
                 return
             random.shuffle(data["antrian"])
-            await inter.followup.send(f"antrean diacak: **{len(data['antrian'])}** lagu.")
+            await kirim_hapus(inter, f"antrean diacak: **{len(data['antrian'])}** lagu.")
 
         @self.tree.command(name="stop", description="Hentikan musik dan kosongkan antrean")
         @app_commands.guild_only()
@@ -678,7 +685,7 @@ class Reina(discord.Client):
                 data["stop"] = True
             if vc is not None and vc.is_playing():
                 vc.stop()
-            await inter.followup.send("musik dihentikan.")
+            await kirim_hapus(inter, "musik dihentikan.")
 
         @self.tree.command(name="leave", description="Hana keluar dari voice channel")
         @app_commands.guild_only()
@@ -695,7 +702,7 @@ class Reina(discord.Client):
             if vc.is_playing():
                 vc.stop()
             await vc.disconnect()
-            await inter.followup.send("keluar dari voice ya.")
+            await kirim_hapus(inter, "keluar dari voice ya.")
 
         @self.tree.command(name="help", description="Lihat daftar perintah Hana")
         async def help_cmd(inter: discord.Interaction):
