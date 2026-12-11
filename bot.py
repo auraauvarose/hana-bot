@@ -453,9 +453,18 @@ def _info_lagu(kueri, preview="", judul=""):
                 galat = exc
                 print(f"[!] yt-dlp {vid} gagal: {type(exc).__name__}: {exc}", flush=True)
 
-        if not re.match(r"https?://", q, re.I):
+        # Cadangan SoundCloud: cari pakai judul lagu (URL YouTube tidak berguna
+        # buat scsearch). Video "Topic"/DRM yang ditolak YouTube sering ada di sini.
+        cari = judul if judul and not re.match(r"https?://", judul, re.I) else q
+        cari = re.sub(
+            r"[\(\[]([^\)\]]*(?:official|video|audio|lyric|mv|hd)[^\)\]]*)[\)\]]",
+            " ",
+            cari,
+            flags=re.I,
+        ).strip()
+        if cari and not re.match(r"https?://", cari, re.I):
             try:
-                return _ekstrak_soundcloud(q)
+                return _ekstrak_soundcloud(cari)
             except Exception as exc:
                 galat = exc
     if preview:
