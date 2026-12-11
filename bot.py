@@ -231,17 +231,19 @@ def _id_youtube(q):
     return m.group(1) if m else ""
 
 
-def _cari_video_id(q):
-    """Cari videoId YouTube tanpa menarik stream (aman dari bot-check)."""
+def _cari_video_ids(q, batas=5):
+    """Cari beberapa kandidat videoId; hasil pertama bisa saja tidak tersedia."""
     import yt_dlp
 
     opsi = {"quiet": True, "no_warnings": True, "extract_flat": True, "skip_download": True}
     with yt_dlp.YoutubeDL(_opsi_ytdlp(opsi)) as ydl:
-        info = ydl.extract_info(f"ytsearch1:{q}", download=False)
-    isi = (info.get("entries") or [None])[0]
-    if not isi:
-        return None
-    return isi.get("id"), isi.get("title") or q, isi.get("duration") or 0
+        info = ydl.extract_info(f"ytsearch{batas}:{q}", download=False)
+    hasil = []
+    for isi in info.get("entries") or []:
+        if not isi or not isi.get("id"):
+            continue
+        hasil.append((isi["id"], isi.get("title") or q, isi.get("duration") or 0))
+    return hasil
 
 
 def _cosmicx(vid, judul="", durasi=0):
@@ -400,46 +402,45 @@ def _info_lagu(kueri, preview="", judul=""):
             "headers": {},
         }
 
-    # YouTube: coba cosmicx dulu (proxy milik pihak ketiga), lalu yt-dlp/SoundCloud.
     if re.match(r"https?://", q, re.I) and not re.search(r"(youtube\.com|youtu\.be)/", q, re.I):
-        percobaan = [q]
+        try:
+            return _ekstrak_audio(q)
+        except Exception as exc:
+            galat = exc
     else:
         vid = _id_youtube(q)
-        judul = _judul_youtube(q) if vid else ""
-        durasi = 0
-        if not vid:
-            cari = _cari_video_id(q)
-            if cari:
-                vid, judul, durasi = cari
         if vid:
-            try:
-                return _cosmicx(vid, judul, durasi)
-            except Exception as exc:
-                print(f"[!] cosmicx {vid} gagal: {type(exc).__name__}: {exc}", flush=True)
+            judul = _judul_youtube(q) or judul
+            kandidat = [(vid, judul, 0)]
+        else:
+            kandidat = _cari_video_ids(q)
+        if not kandidat:
+            raise ValueError(f"tidak ada hasil untuk: {q[:80]}")
+
+        # Coba beberapa hasil YouTube. Hasil #1 sering tidak tersedia/DRM;
+        # ytsp dulu karena paling cepat, baru cosmicx, lalu yt-dlp langsung.
+        for vid, judul, durasi in kandidat:
             try:
                 return _ekstrak_ytsp(vid, judul, durasi)
             except Exception as exc:
                 galat = exc
-        if re.match(r"https?://", q, re.I):
-            percobaan = [q]
-            if judul:
-                percobaan.append(f"scsearch1:{judul}")
-        else:
-            # Video yang sudah ketemu dicoba langsung: search YouTube bisa
-            # kena bot-check walau ID-nya valid, dan SoundCloud sering DRM.
-            percobaan = ([f"https://www.youtube.com/watch?v={vid}"] if vid else [])
-            percobaan += [f"ytsearch1:{q}"]
+                print(f"[!] ytsp {vid} gagal: {type(exc).__name__}: {exc}", flush=True)
+            try:
+                return _cosmicx(vid, judul, durasi)
+            except Exception as exc:
+                galat = exc
+                print(f"[!] cosmicx {vid} gagal: {type(exc).__name__}: {exc}", flush=True)
+            try:
+                return _ekstrak_audio(f"https://www.youtube.com/watch?v={vid}")
+            except Exception as exc:
+                galat = exc
+                print(f"[!] yt-dlp {vid} gagal: {type(exc).__name__}: {exc}", flush=True)
 
-    for sumber in percobaan:
-        try:
-            return _ekstrak_audio(sumber)
-        except Exception as exc:
-            galat = exc
-    if not re.match(r"https?://", q, re.I):
-        try:
-            return _ekstrak_soundcloud(q)
-        except Exception as exc:
-            galat = exc
+        if not re.match(r"https?://", q, re.I):
+            try:
+                return _ekstrak_soundcloud(q)
+            except Exception as exc:
+                galat = exc
     if preview:
         return {
             "judul": (judul or q) + " (30 dtk)",
