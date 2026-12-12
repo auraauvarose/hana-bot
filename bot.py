@@ -1362,8 +1362,10 @@ class Reina(discord.Client):
             tanggal = f"{HARI[sekarang.weekday()]}, {sekarang.day} {BULAN[sekarang.month - 1]} {sekarang.year}"
             model = self.model_server(channel)
             persona = self.persona_server(channel)
-            kueri = pilih_kueri_sapaan(label, model, persona) or "berita ringan Indonesia hari ini"
-            sumber = core.cari_web(kueri)
+            kueri = (
+                await asyncio.to_thread(pilih_kueri_sapaan, label, model, persona)
+            ) or "berita ringan Indonesia hari ini"
+            sumber = await asyncio.to_thread(core.cari_web, kueri)
             if sumber:
                 print(f"[~] sapa {label}: bahan web '{kueri}' ({len(sumber)} karakter)", flush=True)
             else:
@@ -1374,7 +1376,8 @@ class Reina(discord.Client):
                     " Sapa satu orang berikut dengan hangat, dan tulis tag-nya persis seperti ini:"
                     f" {tag}."
                 )
-            pesan = core.ask_gemini(
+            pesan = await asyncio.to_thread(
+                core.ask_gemini,
                 [{"role": "user", "text": penuh}],
                 "semua orang di server",
                 model=model,
