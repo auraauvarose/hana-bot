@@ -7,6 +7,7 @@ import asyncio
 import base64
 import io
 import datetime as dt
+import logging
 import os
 import random
 import re
@@ -523,6 +524,7 @@ class Reina(discord.Client):
         self.guild_synced = False
         self._reaksi_terakhir = {}
         self.musik = {}
+        self.kanal_voice = {}
 
     async def setup_hook(self):
         self.con = core.db_init()
@@ -692,6 +694,7 @@ class Reina(discord.Client):
             if data:
                 data["antrian"].clear()
                 data["stop"] = True
+                data["lagu_aktif"] = None
             if vc is not None and vc.is_playing():
                 vc.stop()
             await kirim_hapus(inter, "musik dihentikan.")
@@ -700,6 +703,7 @@ class Reina(discord.Client):
         @app_commands.guild_only()
         async def leave_cmd(inter: discord.Interaction):
             await inter.response.defer(thinking=True)
+            self.kanal_voice.pop(inter.guild.id, None)
             data = self.musik.pop(inter.guild.id, None)
             if data:
                 data["antrian"].clear()
@@ -753,6 +757,8 @@ class Reina(discord.Client):
         await self.on_ready_pagi()
         self.pagi.start()
         self.malam.start()
+        self.jaga_voice.start()
+        print("[+] watchdog voice aktif (cek tiap 20 detik)", flush=True)
 
     async def on_ready(self):
         print(f"[+] login sebagai {self.user} (id {self.user.id})", flush=True)
@@ -1147,6 +1153,7 @@ class Reina(discord.Client):
                 await vc.move_to(channel)
         else:
             vc = await channel.connect(self_deaf=True, timeout=20)
+        self.kanal_voice[inter.guild.id] = channel
         return vc, channel
 
     async def _cari_lagu(self, kueri):
@@ -1192,6 +1199,8 @@ class Reina(discord.Client):
                                 pass
                         continue
                 data["sekarang"] = item
+                data["lagu_aktif"] = item
+                data["coba"] = 0
                 if kanal:
                     try:
                         await kanal.send(f"🎵 **{item['judul']}**", delete_after=HAPUS_PESAN or None)
@@ -1427,6 +1436,36 @@ class Reina(discord.Client):
             "ajak mereka istirahat, satu-dua kalimat, lembut dan manja, tanpa emoji berlebihan",
         )
 
+    @tasks.loop(seconds=20)
+    async def jaga_voice(self):
+        """Kalau sesi voice putus saat musik jalan, Hana balik ke voice dan ulangi lagunya."""
+        for guild_id, kanal in list(self.kanal_voice.items()):
+            data = self.musik.get(guild_id) or {}
+            lagu = data.get("lagu_aktif")
+            if not lagu or data.get("tugas") is not None:
+                continue
+            guild = self.get_guild(guild_id)
+            if guild is None:
+                continue
+            vc = guild.voice_client
+            if vc is not None and vc.is_connected():
+                continue
+            if data.get("coba", 0) >= 3:
+                print("[!] voice: menyerah sambung ulang setelah 3 percobaan", flush=True)
+                data["lagu_aktif"] = None
+                continue
+            data["coba"] = data.get("coba", 0) + 1
+            try:
+                if vc is not None:
+                    await vc.disconnect(force=True)
+                await kanal.connect(self_deaf=True, timeout=20, reconnect=True)
+                print(f"[~] voice: sambung ulang ke {kanal.name}, ulangi '{lagu.get('judul')}'", flush=True)
+            except Exception as exc:
+                print(f"[!] voice: gagal sambung ulang: {type(exc).__name__}: {exc}", flush=True)
+                continue
+            data["antrian"].insert(0, lagu)
+            data["tugas"] = asyncio.create_task(self._putar_antrian(guild))
+
     async def on_ready_pagi(self):
         for label in ("pagi", "malam"):
             try:
@@ -1437,6 +1476,7 @@ class Reina(discord.Client):
 
 
 def main():
+    logging.basicConfig(level=logging.WARNING, format="%(levelname)s %(name)s: %(message)s")
     core.load_env()
     token = core.ENV.get("DISCORD_BOT_TOKEN", "").strip()
     if not token:
