@@ -188,6 +188,8 @@ def _ekstrak_audio(q):
         "web": info.get("webpage_url") or "",
         "durasi": info.get("duration") or 0,
         "headers": info.get("http_headers") or {},
+        "sumber": info.get("extractor_key") or info.get("extractor") or "yt-dlp",
+        "thumb": info.get("thumbnail") or "",
     }
 
 
@@ -213,6 +215,8 @@ def _ekstrak_ytsp(vid, judul="", durasi=0):
         "web": f"https://youtu.be/{vid}",
         "durasi": int(detik or 0),
         "headers": {},
+        "sumber": "YouTube (ytsp)",
+        "thumb": f"https://i.ytimg.com/vi/{vid}/hqdefault.jpg",
     }
 
 
@@ -288,7 +292,8 @@ def _cosmicx(vid, judul="", durasi=0):
     with open(path, "wb") as f:
         f.write(resp.content)
     return {"judul": judul or vid, "url": path, "web": "https://music.cosmicx.fun/",
-            "durasi": durasi, "headers": {}}
+            "durasi": durasi, "headers": {},
+            "sumber": "YouTube (cosmicx)", "thumb": f"https://i.ytimg.com/vi/{vid}/hqdefault.jpg"}
 
 
 def _judul_youtube(url):
@@ -405,6 +410,51 @@ def _hapus_lokal(item):
             pass
 
 
+_JUDUL_SAMPAH = re.compile(
+    r"\s*[\(\[](?:official|video|audio|lyric|mv|hd|4k|visualizer|topic)[^\)\]]*[\)\]]",
+    re.I,
+)
+
+
+def _durasi_teks(detik):
+    """Detik → m:ss / h:mm:ss; '?' kalau tidak diketahui."""
+    try:
+        detik = int(detik or 0)
+    except (TypeError, ValueError):
+        return "?"
+    if detik <= 0:
+        return "?"
+    menit, sisa = divmod(detik, 60)
+    jam, menit = divmod(menit, 60)
+    return f"{jam}:{menit:02d}:{sisa:02d}" if jam else f"{menit}:{sisa:02d}"
+
+
+def _rapikan_judul(judul):
+    """Buang embel-embel Official Video/Audio biar kartu rapi."""
+    judul = (judul or "").strip()
+    return (_JUDUL_SAMPAH.sub("", judul).strip() or judul or "?")[:250]
+
+
+def _kartu_lagu(item, judul="Sedang diputar", posisi=0):
+    """Kartu embed lagu: cover, durasi, sumber, peminta, posisi."""
+    thumb = item.get("thumb") or ""
+    emb = discord.Embed(title=_rapikan_judul(item.get("judul")), color=0xE8A0C8)
+    if thumb:
+        emb.set_thumbnail(url=thumb)
+        emb.set_author(name=judul, icon_url=thumb)
+    else:
+        emb.set_author(name=judul)
+    if item.get("web"):
+        emb.url = item["web"]
+    emb.add_field(name="Durasi", value=_durasi_teks(item.get("durasi")), inline=True)
+    emb.add_field(name="Sumber", value=item.get("sumber") or "?", inline=True)
+    if item.get("oleh"):
+        emb.add_field(name="Diminta oleh", value=item["oleh"], inline=True)
+    if posisi:
+        emb.add_field(name="Posisi antrean", value=str(posisi), inline=True)
+    return emb
+
+
 def _info_lagu(kueri, preview="", judul=""):
     """Cari stream audio; YouTube dulu, SoundCloud, lalu preview Spotify."""
     q = kueri.strip()
@@ -418,6 +468,8 @@ def _info_lagu(kueri, preview="", judul=""):
             "web": q,
             "durasi": 0,
             "headers": {},
+            "sumber": "URL langsung",
+            "thumb": "",
         }
 
     if re.match(r"https?://", q, re.I) and not re.search(r"(youtube\.com|youtu\.be)/", q, re.I):
@@ -475,6 +527,8 @@ def _info_lagu(kueri, preview="", judul=""):
             "web": "",
             "durasi": 30,
             "headers": {},
+            "sumber": "Spotify (preview 30 dtk)",
+            "thumb": "",
         }
     raise galat or ValueError("lagu tidak ditemukan")
 
@@ -649,17 +703,21 @@ class Reina(discord.Client):
             if not items:
                 await inter.followup.send("lagu tidak ditemukan.", ephemeral=True)
                 return
+            nama = getattr(inter.user, "display_name", inter.user.name)
+            for it in items:
+                it["oleh"] = nama
             if len(items) > 1:
                 # Playlist jangan diputar urut nomor; acak sejak masuk antrean.
                 random.shuffle(items)
             data["antrian"].extend(items)
             if len(items) > 1:
                 await kirim_hapus(
-                    inter,
-                    f"antre playlist (acak): **{items[0]['judul']}** +{len(items) - 1} lagu",
+                    inter, "", embed=_kartu_lagu(items[0], f"Antre playlist (acak) · {len(items)} lagu")
                 )
             else:
-                await kirim_hapus(inter, f"antre: **{items[0]['judul']}**")
+                await kirim_hapus(
+                    inter, "", embed=_kartu_lagu(items[0], "Ditambahkan ke antrean", len(data["antrian"]))
+                )
             if data.get("tugas") is None or data["tugas"].done():
                 data["tugas"] = asyncio.create_task(self._putar_antrian(inter.guild))
 
@@ -1187,9 +1245,11 @@ class Reina(discord.Client):
                     break
                 item = data["antrian"].pop(0)
                 kanal = data.get("kanal")
+                oleh = item.get("oleh")
                 if item.get("belum"):
                     try:
                         item = await asyncio.to_thread(_info_lagu, item["kueri"], item.get("preview", ""), item.get("judul", ""))
+                        item["oleh"] = oleh
                     except Exception as exc:
                         if kanal:
                             try:
@@ -1203,7 +1263,7 @@ class Reina(discord.Client):
                 data["coba"] = 0
                 if kanal:
                     try:
-                        await kanal.send(f"🎵 **{item['judul']}**", delete_after=HAPUS_PESAN or None)
+                        await kanal.send(embed=_kartu_lagu(item), delete_after=HAPUS_PESAN or None)
                     except Exception:
                         pass
                 kesalahan = {}
