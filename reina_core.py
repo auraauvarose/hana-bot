@@ -459,3 +459,25 @@ def get_pilihan_model(con, user_id):
         return None
     baris = con.execute("SELECT model FROM pilihan_model WHERE user_id=?", (str(user_id),)).fetchone()
     return baris[0] if baris else None
+
+
+def pengaturan_init(con):
+    con.execute(
+        "CREATE TABLE IF NOT EXISTS pengaturan ("
+        "kunci TEXT PRIMARY KEY, nilai TEXT, ts INTEGER NOT NULL)"
+    )
+    con.commit()
+
+def set_pengaturan(con, kunci, nilai):
+    con.execute(
+        "INSERT INTO pengaturan (kunci, nilai, ts) VALUES (?,?,?) "
+        "ON CONFLICT(kunci) DO UPDATE SET nilai=excluded.nilai, ts=excluded.ts",
+        (str(kunci), "" if nilai is None else str(nilai), int(time.time())),
+    )
+    con.commit()
+
+def get_pengaturan(con, kunci, bawaan=""):
+    if con is None:
+        return bawaan
+    baris = con.execute("SELECT nilai FROM pengaturan WHERE kunci=?", (str(kunci),)).fetchone()
+    return baris[0] if baris and baris[0] not in (None, "") else bawaan

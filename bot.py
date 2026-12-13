@@ -67,6 +67,7 @@ DESKRIPSI_DASAR = (
     "Hana — bot AI Discord untuk ngobrol, menjawab pertanyaan, mencari info di internet, "
     "membaca gambar, membuat dan mengedit dokumen, serta membalas dengan suara. "
     "Kepribadian dan model AI bisa diganti lewat /kepribadian dan /model. "
+    "Semua pengaturan (kanal & jam sapaan, model, kepribadian, suara) ada di /setup. "
     "Ketik /help untuk daftar perintah. Dibuat oleh @aquaaqw"
 )
 
@@ -510,6 +511,194 @@ class TombolMusik(discord.ui.View):
         await inter.response.send_message("musik dihentikan.", ephemeral=True)
 
 
+JAM_SAPAAN = [(5, 21), (6, 22), (7, 23), (7, 0), (8, 0), (9, 0)]
+SUARA_NAMA = {
+    "google-free": "Google Free (gratis)",
+    "google-pro": "Google Pro (4 API bergiliran)",
+    "elevenlabs": "ElevenLabs (3 API bergiliran)",
+}
+
+
+def kunci_guild(guild_id):
+    """Kunci penyimpanan pengaturan per server."""
+    return f"guild:{guild_id}"
+
+
+def pengaturan_sapaan(con, guild):
+    """(kanal, jam_pagi, jam_malam, nyala) untuk satu server."""
+    kunci = kunci_guild(guild.id)
+    try:
+        kanal_id = int(core.get_pengaturan(con, f"{kunci}:kanal_sapaan", "0") or 0)
+    except ValueError:
+        kanal_id = 0
+    return (
+        guild.get_channel(kanal_id) if kanal_id else None,
+        core.get_pengaturan(con, f"{kunci}:jam_pagi", "7"),
+        core.get_pengaturan(con, f"{kunci}:jam_malam", "0"),
+        core.get_pengaturan(con, f"{kunci}:sapaan", "on") == "on",
+    )
+
+
+def embed_setup(con, guild):
+    """Ringkasan semua pengaturan server buat panel /setup."""
+    kunci = kunci_guild(guild.id)
+    kanal, jam_pagi, jam_malam, nyala = pengaturan_sapaan(con, guild)
+    model = core.get_pilihan_model(con, kunci)
+    gaya = core.get_pilihan_gaya(con, kunci)
+    return discord.Embed(
+        title="Pengaturan Hana",
+        description=(
+            f"**Kanal sapaan** · {kanal.mention if kanal else 'belum diatur'}\n"
+            f"**Jam sapaan** · {jam_pagi}:00 pagi & {jam_malam}:00 malam (WIB)\n"
+            f"**Sapaan harian** · {'nyala' if nyala else 'mati'}\n"
+            f"**Model AI** · {MODEL_NAMA.get(model) or 'GPT-6 Luna (bawaan)'}\n"
+            f"**Kepribadian** · {GAYA_NAMA.get(gaya, 'Tsundere')}"
+        ),
+        color=0xE8A0C8,
+    )
+
+
+class MenuSuara(discord.ui.View):
+    """Pilihan mesin suara (per member) + kembali ke panel utama."""
+
+    def __init__(self, con, guild, user_id):
+        super().__init__(timeout=900)
+        self.con, self.guild = con, guild
+        sekarang = core.get_pilihan_tts(con, user_id) or "google-free"
+        pilih = discord.ui.Select(
+            placeholder="Mesin suara untuk balasanmu", custom_id="setup_suara", row=0,
+            options=[
+                discord.SelectOption(label=nama, value=kode, default=kode == sekarang)
+                for kode, nama in SUARA_NAMA.items()
+            ],
+        )
+        pilih.callback = self.simpan
+        self.add_item(pilih)
+        kembali = discord.ui.Button(label="Kembali", emoji="↩️", style=discord.ButtonStyle.secondary, row=1)
+        kembali.callback = self.kembali
+        self.add_item(kembali)
+
+    async def simpan(self, interaction):
+        core.set_pilihan_tts(self.con, interaction.user.id, interaction.data["values"][0])
+        try:
+            os.remove(MUTE_PATH)
+        except OSError:
+            pass
+        await interaction.response.edit_message(embed=embed_setup(self.con, self.guild), view=MenuSetup(self.con, self.guild))
+
+    async def kembali(self, interaction):
+        await interaction.response.edit_message(embed=embed_setup(self.con, self.guild), view=MenuSetup(self.con, self.guild))
+
+
+class MenuSetup(discord.ui.View):
+    """Panel /setup: semua pengaturan server dalam satu pesan."""
+
+    def __init__(self, con, guild):
+        super().__init__(timeout=900)
+        self.con, self.guild = con, guild
+        kunci = kunci_guild(guild.id)
+        sekarang_model = core.get_pilihan_model(con, kunci)
+        sekarang_gaya = core.get_pilihan_gaya(con, kunci)
+        _, jam_pagi, jam_malam, nyala = pengaturan_sapaan(con, guild)
+
+        kanal = discord.ui.ChannelSelect(
+            placeholder="Kanal sapaan pagi/malam", custom_id="setup_kanal",
+            channel_types=[discord.ChannelType.text], row=0,
+        )
+        kanal.callback = self.simpan_kanal
+        self.add_item(kanal)
+
+        jam = discord.ui.Select(
+            placeholder="Jam sapaan", custom_id="setup_jam", row=1,
+            options=[
+                discord.SelectOption(
+                    label=f"{p:02d}:00 pagi & {m:02d}:00 malam (WIB)", value=f"{p}:{m}",
+                    default=(str(p), str(m)) == (jam_pagi, jam_malam),
+                )
+                for p, m in JAM_SAPAAN
+            ],
+        )
+        jam.callback = self.simpan_jam
+        self.add_item(jam)
+
+        model = discord.ui.Select(
+            placeholder="Model AI server ini", custom_id="setup_model", row=2,
+            options=[
+                discord.SelectOption(label=MODEL_NAMA.get(m, m), value=m, default=m == sekarang_model)
+                for m in core.MODEL_TERSEDIA
+            ],
+        )
+        model.callback = self.simpan_model
+        self.add_item(model)
+
+        gaya = discord.ui.Select(
+            placeholder="Kepribadian server ini", custom_id="setup_gaya", row=3,
+            options=[
+                discord.SelectOption(label=GAYA_NAMA[g], value=g, default=g == sekarang_gaya)
+                for g in GAYA_NAMA
+            ],
+        )
+        gaya.callback = self.simpan_gaya
+        self.add_item(gaya)
+
+        suara = discord.ui.Button(label="Suara aku", emoji="🗣️", style=discord.ButtonStyle.secondary, row=4)
+        suara.callback = self.buka_suara
+        self.add_item(suara)
+        self.saklar = discord.ui.Button(
+            label="Sapaan: nyala" if nyala else "Sapaan: mati",
+            emoji="🔔" if nyala else "🔕",
+            style=discord.ButtonStyle.success if nyala else discord.ButtonStyle.secondary,
+            row=4,
+        )
+        self.saklar.callback = self.toggle_sapaan
+        self.add_item(self.saklar)
+        tutup = discord.ui.Button(label="Tutup", emoji="✖️", style=discord.ButtonStyle.danger, row=4)
+        tutup.callback = self.tutup
+        self.add_item(tutup)
+
+    async def _gambar_ulang(self, interaction):
+        """Simpan sudah dilakukan; panel digambar ulang dengan pilihan baru."""
+        await interaction.response.edit_message(
+            embed=embed_setup(self.con, self.guild), view=MenuSetup(self.con, self.guild)
+        )
+
+    async def simpan_kanal(self, interaction):
+        core.set_pengaturan(self.con, f"{kunci_guild(self.guild.id)}:kanal_sapaan", interaction.data["values"][0])
+        await self._gambar_ulang(inter)
+
+    async def simpan_jam(self, interaction):
+        pagi, malam = interaction.data["values"][0].split(":")
+        kunci = kunci_guild(self.guild.id)
+        core.set_pengaturan(self.con, f"{kunci}:jam_pagi", pagi)
+        core.set_pengaturan(self.con, f"{kunci}:jam_malam", malam)
+        await self._gambar_ulang(inter)
+
+    async def simpan_model(self, interaction):
+        core.set_pilihan_model(self.con, kunci_guild(self.guild.id), interaction.data["values"][0])
+        await self._gambar_ulang(inter)
+
+    async def simpan_gaya(self, interaction):
+        core.set_pilihan_gaya(self.con, kunci_guild(self.guild.id), interaction.data["values"][0])
+        await self._gambar_ulang(inter)
+
+    async def toggle_sapaan(self, interaction):
+        kunci = kunci_guild(self.guild.id)
+        hidup = core.get_pengaturan(self.con, f"{kunci}:sapaan", "on") == "on"
+        if hidup and not pengaturan_sapaan(self.con, self.guild)[0]:
+            await interaction.response.send_message("atur kanal sapaannya dulu ya.", ephemeral=True)
+            return
+        core.set_pengaturan(self.con, f"{kunci}:sapaan", "off" if hidup else "on")
+        await self._gambar_ulang(inter)
+
+    async def buka_suara(self, interaction):
+        await interaction.response.edit_message(view=MenuSuara(self.con, self.guild, interaction.user.id))
+
+    async def tutup(self, interaction):
+        await interaction.response.edit_message(
+            content="panel ditutup. buka lagi kapan saja dengan `/setup`.", embed=None, view=None
+        )
+
+
 def _info_lagu(kueri, preview="", judul=""):
     """Cari stream audio; YouTube dulu, SoundCloud, lalu preview Spotify."""
     q = kueri.strip()
@@ -629,7 +818,6 @@ class Reina(discord.Client):
         self.tree = app_commands.CommandTree(self)
         self.con = None
         self.chan_id = 0
-        self.pagi_terakhir = ""
         self.guild_synced = False
         self._reaksi_terakhir = {}
         self.musik = {}
@@ -640,6 +828,7 @@ class Reina(discord.Client):
         core.pilihan_tts_init(self.con)
         core.pilihan_gaya_init(self.con)
         core.pilihan_model_init(self.con)
+        core.pengaturan_init(self.con)
         self.add_view(TombolMusik())  # tombol skip/stop tetap hidup setelah restart
 
         @self.tree.command(name="tanya", description="Tanya Reina apa saja")
@@ -722,6 +911,16 @@ class Reina(discord.Client):
                 f"oke, mulai sekarang otak aku pakai **{MODEL_NAMA[pilihan.value]}** "
                 "buat semua balasan di server ini ya.\n"
                 "belum ada yang ganti = tetap GPT-6 Luna. pilihan nempel sampai diganti lagi lewat /model."
+            )
+
+        @self.tree.command(name="setup", description="Atur Hana: kanal & jam sapaan, model, kepribadian, suara")
+        @app_commands.guild_only()
+        @app_commands.default_permissions(manage_guild=True)
+        async def setup_cmd(inter: discord.Interaction):
+            await inter.response.send_message(
+                embed=embed_setup(self.con, inter.guild),
+                view=MenuSetup(self.con, inter.guild),
+                ephemeral=True,
             )
 
         @self.tree.command(name="join", description="Hana masuk ke voice channel kamu")
@@ -828,6 +1027,7 @@ class Reina(discord.Client):
         async def help_cmd(inter: discord.Interaction):
             await inter.response.send_message(
                 "**Perintah Hana**\n"
+                "`/setup` — atur semua: kanal & jam sapaan, model, kepribadian, suara\n"
                 "`/tanya` — tanya apa saja\n"
                 "`/gambar` — minta gambar\n"
                 "`/kepribadian` — ganti sifat untuk server ini\n"
@@ -861,7 +1061,6 @@ class Reina(discord.Client):
                 print(f"[!] gagal lapor error slash: {type(exc).__name__}", flush=True)
 
         await self.sync_kalau_berubah()
-        await self.on_ready_pagi()
         self.pagi.start()
         self.malam.start()
         self.jaga_voice.start()
@@ -1440,30 +1639,62 @@ class Reina(discord.Client):
         terpilih = core.pilih_undian(self.con, kandidat, hari_ini, hari_mulai)
         return [terpilih] if terpilih else []
 
-    async def sapa(self, label, env_jam, env_tz, state_file, prompt):
-        """Sapa sekali sehari: jendela jam..jam+3 supaya tetap terkirim kalau bot baru hidup."""
-        if not self.chan_id:
-            return
-        default_jam = "7" if label == "pagi" else "0"
+    def _tujuan_sapaan(self, label, env_jam, env_tz, state_lama):
+        """Kanal sapaan dari /setup tiap server; kalau belum ada yang atur, pakai kanal inisiatif."""
         try:
-            tz = ZoneInfo(core.ENV.get(env_tz, "Asia/Jakarta"))
-            jam = int(core.ENV.get(env_jam, default_jam))
+            bawaan_jam = int(core.ENV.get(env_jam, "7" if label == "pagi" else "0"))
+        except ValueError:
+            bawaan_jam = 7 if label == "pagi" else 0
+        tz_nama = core.ENV.get(env_tz, "Asia/Jakarta")
+        tujuan = []
+        for guild in self.guilds:
+            kunci = kunci_guild(guild.id)
+            if core.get_pengaturan(self.con, f"{kunci}:sapaan", "on") != "on":
+                continue
+            kanal = pengaturan_sapaan(self.con, guild)[0]
+            if kanal is None:
+                continue
+            try:
+                jam = int(core.get_pengaturan(self.con, f"{kunci}:jam_{label}", str(bawaan_jam)))
+            except ValueError:
+                jam = bawaan_jam
+            tujuan.append((kanal, jam, tz_nama, f"/var/lib/ai-bot/sapa-{guild.id}-{label}.date"))
+        if not tujuan and self.chan_id:
+            kanal = self.get_channel(self.chan_id)
+            if kanal is not None:
+                tujuan.append((kanal, bawaan_jam, tz_nama, state_lama))
+        return tujuan
+
+    async def sapa(self, label, env_jam, env_tz, state_file, prompt):
+        """Sapa sekali sehari di setiap kanal yang diatur lewat /setup."""
+        for kanal, jam, tz_nama, path in self._tujuan_sapaan(label, env_jam, env_tz, state_file):
+            try:
+                await self._sapa_kanal(label, kanal, jam, tz_nama, path, prompt)
+            except Exception as exc:
+                print(f"[!] sapa {label} gagal: {type(exc).__name__}: {exc}", flush=True)
+
+    async def _sapa_kanal(self, label, channel, jam, tz_nama, state_file, prompt):
+        """Isi sapaan di satu kanal; lewat kalau hari ini sudah dikirim atau di luar jendela jam."""
+        try:
+            tz = ZoneInfo(tz_nama)
         except Exception:
-            tz, jam = ZoneInfo("Asia/Jakarta"), int(default_jam)
+            tz = ZoneInfo("Asia/Jakarta")
         sekarang = dt.datetime.now(tz)
         hari = sekarang.strftime("%Y-%m-%d")
-        if getattr(self, f"{label}_terakhir", "") == hari:
-            return
-        if not self.chan_id:
-            print(f"[~] sapa {label} dilewati: channel belum siap", flush=True)
-            return
+        try:
+            with open(state_file, encoding="utf-8") as fh:
+                if fh.read().strip() == hari:
+                    return
+        except OSError:
+            pass
         # pagi: sekali lewat jam 7 tetap kirim (mis. bot baru hidup siang); malam: maksimal sampai 06:00
         jam_akhir = jam + (6 if label == "malam" else 21)
         if not (jam <= sekarang.hour < jam_akhir):
-            print(f"[~] sapa {label} dilewati: jam {sekarang.hour} di luar {jam}-{jam_akhir - 1}", flush=True)
-            return
-        channel = self.get_channel(self.chan_id)
-        if channel is None:
+            print(
+                f"[~] sapa {label} #{getattr(channel, 'name', '?')} dilewati: jam {sekarang.hour} "
+                f"di luar {jam}-{jam_akhir - 1}",
+                flush=True,
+            )
             return
         tag, tag_ids, pilih = "", [], []
         try:
@@ -1516,7 +1747,6 @@ class Reina(discord.Client):
                 )
                 if pilih:
                     core.simpan_undian(self.con, hari, pilih[0][0], pilih[0][1])
-                setattr(self, f"{label}_terakhir", hari)
                 for path, isi in ((state_file, hari), (last_path, (sebelumnya + "\n" + pesan).strip()[-900:])):
                     try:
                         with open(path, "w", encoding="utf-8") as fh:
@@ -1574,14 +1804,6 @@ class Reina(discord.Client):
                 continue
             data["antrian"].insert(0, lagu)
             data["tugas"] = asyncio.create_task(self._putar_antrian(guild))
-
-    async def on_ready_pagi(self):
-        for label in ("pagi", "malam"):
-            try:
-                with open(f"/var/lib/ai-bot/{label}.date", encoding="utf-8") as fh:
-                    setattr(self, f"{label}_terakhir", fh.read().strip())
-            except OSError:
-                setattr(self, f"{label}_terakhir", "")
 
 
 def main():
