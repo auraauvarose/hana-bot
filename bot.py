@@ -455,6 +455,61 @@ def _kartu_lagu(item, judul="Sedang diputar", posisi=0):
     return emb
 
 
+def _stop_musik(client, guild):
+    """Kosongkan antrean + hentikan pemutaran (dipakai /stop dan tombol)."""
+    data = getattr(client, "musik", {}).get(guild.id)
+    if data:
+        data["antrian"].clear()
+        data["stop"] = True
+        data["lagu_aktif"] = None
+    vc = guild.voice_client
+    if vc is not None and vc.is_playing():
+        vc.stop()
+    return data
+
+
+class TombolMusik(discord.ui.View):
+    """Tombol lewati/stop di kartu now-playing (persistent, tetap jalan setelah restart)."""
+
+    def __init__(self):
+        super().__init__(timeout=None)
+
+    @staticmethod
+    def _di_voice(inter):
+        """Hanya boleh dipakai orang yang duduk di voice channel yang sama."""
+        vc = inter.guild.voice_client if inter.guild else None
+        suara = getattr(getattr(inter.user, "voice", None), "channel", None)
+        return bool(vc and vc.is_connected() and suara and suara.id == vc.channel.id)
+
+    async def _cek(self, inter):
+        if not self._di_voice(inter):
+            await inter.response.send_message(
+                "masuk dulu ke voice channel yang sama ya baru bisa pakai tombolnya.", ephemeral=True
+            )
+            return False
+        return True
+
+    @discord.ui.button(label="Lewati", emoji="⏭️", style=discord.ButtonStyle.secondary,
+                       custom_id="hana_musik_skip")
+    async def lewati(self, inter, tombol):
+        if not await self._cek(inter):
+            return
+        vc = inter.guild.voice_client
+        if not vc.is_playing():
+            await inter.response.send_message("lagi tidak memutar apa-apa.", ephemeral=True)
+            return
+        vc.stop()
+        await inter.response.send_message("lanjut ke lagu berikutnya.", ephemeral=True)
+
+    @discord.ui.button(label="Stop", emoji="⏹️", style=discord.ButtonStyle.danger,
+                       custom_id="hana_musik_stop")
+    async def stop_tombol(self, inter, tombol):
+        if not await self._cek(inter):
+            return
+        _stop_musik(inter.client, inter.guild)
+        await inter.response.send_message("musik dihentikan.", ephemeral=True)
+
+
 def _info_lagu(kueri, preview="", judul=""):
     """Cari stream audio; YouTube dulu, SoundCloud, lalu preview Spotify."""
     q = kueri.strip()
@@ -585,6 +640,7 @@ class Reina(discord.Client):
         core.pilihan_tts_init(self.con)
         core.pilihan_gaya_init(self.con)
         core.pilihan_model_init(self.con)
+        self.add_view(TombolMusik())  # tombol skip/stop tetap hidup setelah restart
 
         @self.tree.command(name="tanya", description="Tanya Reina apa saja")
         @app_commands.describe(pertanyaan="Yang mau kamu tanyakan atau ceritakan")
@@ -747,14 +803,7 @@ class Reina(discord.Client):
         @app_commands.guild_only()
         async def stop_cmd(inter: discord.Interaction):
             await inter.response.defer(thinking=True)
-            data = self.musik.get(inter.guild.id)
-            vc = inter.guild.voice_client
-            if data:
-                data["antrian"].clear()
-                data["stop"] = True
-                data["lagu_aktif"] = None
-            if vc is not None and vc.is_playing():
-                vc.stop()
+            _stop_musik(self, inter.guild)
             await kirim_hapus(inter, "musik dihentikan.")
 
         @self.tree.command(name="leave", description="Hana keluar dari voice channel")
@@ -1263,7 +1312,7 @@ class Reina(discord.Client):
                 data["coba"] = 0
                 if kanal:
                     try:
-                        await kanal.send(embed=_kartu_lagu(item), delete_after=HAPUS_PESAN or None)
+                        await kanal.send(embed=_kartu_lagu(item), view=TombolMusik(), delete_after=HAPUS_PESAN or None)
                     except Exception:
                         pass
                 kesalahan = {}
