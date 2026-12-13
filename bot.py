@@ -1647,19 +1647,22 @@ class Reina(discord.Client):
             bawaan_jam = 7 if label == "pagi" else 0
         tz_nama = core.ENV.get(env_tz, "Asia/Jakarta")
         tujuan = []
+        ada_aturan = False
         for guild in self.guilds:
             kunci = kunci_guild(guild.id)
-            if core.get_pengaturan(self.con, f"{kunci}:sapaan", "on") != "on":
-                continue
             kanal = pengaturan_sapaan(self.con, guild)[0]
             if kanal is None:
+                continue
+            # server ini sudah diatur lewat /setup -> jangan pakai kanal inisiatif lagi
+            ada_aturan = True
+            if core.get_pengaturan(self.con, f"{kunci}:sapaan", "on") != "on":
                 continue
             try:
                 jam = int(core.get_pengaturan(self.con, f"{kunci}:jam_{label}", str(bawaan_jam)))
             except ValueError:
                 jam = bawaan_jam
             tujuan.append((kanal, jam, tz_nama, f"/var/lib/ai-bot/sapa-{guild.id}-{label}.date"))
-        if not tujuan and self.chan_id:
+        if not ada_aturan and self.chan_id:
             kanal = self.get_channel(self.chan_id)
             if kanal is not None:
                 tujuan.append((kanal, bawaan_jam, tz_nama, state_lama))
