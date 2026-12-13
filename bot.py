@@ -712,11 +712,11 @@ class Reina(discord.Client):
             data["antrian"].extend(items)
             if len(items) > 1:
                 await kirim_hapus(
-                    inter, "", embed=_kartu_lagu(items[0], f"Antre playlist (acak) · {len(items)} lagu")
+                    inter, None, embed=_kartu_lagu(items[0], f"Antre playlist (acak) · {len(items)} lagu")
                 )
             else:
                 await kirim_hapus(
-                    inter, "", embed=_kartu_lagu(items[0], "Ditambahkan ke antrean", len(data["antrian"]))
+                    inter, None, embed=_kartu_lagu(items[0], "Ditambahkan ke antrean", len(data["antrian"]))
                 )
             if data.get("tugas") is None or data["tugas"].done():
                 data["tugas"] = asyncio.create_task(self._putar_antrian(inter.guild))
