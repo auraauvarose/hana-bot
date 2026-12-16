@@ -22,8 +22,11 @@ class Resp:
 
 
 def test_prompt_video_gate():
+    core.VIDEO_MATI.clear()
     core.ENV.pop("MAGICHOUR_API_KEY", None)
     core.ENV.pop("MAGIC_HOUR_API_KEY", None)
+    core.ENV.pop("MAGICHOUR_API_KEYS", None)
+    core.ENV.pop("MAGICHOUR_API_KEY_2", None)
     assert core.prompt_video("buat video kucing lucu") is None, "tanpa kunci bot tidak boleh janji video"
     core.ENV["MAGICHOUR_API_KEY"] = "uji"
     assert core.prompt_video("buat video kucing lucu") == "kucing lucu"
@@ -33,12 +36,13 @@ def test_prompt_video_gate():
 
 
 def test_buat_video():
+    core.VIDEO_MATI.clear()
     core.ENV["MAGICHOUR_API_KEY"] = "uji"
     panggilan = []
     jumlah_poll = {"n": 0}
 
-    def magichour_palsu(endpoint, body=None, timeout=60):
-        panggilan.append((endpoint, body))
+    def magichour_palsu(endpoint, body=None, timeout=60, kunci=None):
+        panggilan.append((endpoint, body, kunci))
         if body is not None:
             return {"id": "p1", "status": "queued", "credits_charged": 72}
         jumlah_poll["n"] += 1
@@ -61,13 +65,53 @@ def test_buat_video():
     assert kirim[1]["resolution"] == "480p"
     assert kirim[1]["end_seconds"] == 3.0
     assert kirim[1]["style"]["prompt"] == "kucing lucu"
+    assert kirim[2] == "uji", "kunci dari env harus dipakai"
     assert panggilan[-1][0] == "/v1/video-projects/p1", panggilan
+    assert panggilan[-1][2] == "uji", "polling harus pakai kunci yang sama"
+
+
+def test_rotasi_kunci():
+    """Kunci 1 kena 402 -> pindah kunci 2, dan polling tetap di kunci 2."""
+    core.VIDEO_MATI.clear()
+    core.ENV["MAGICHOUR_API_KEYS"] = "kunci-satu,kunci-dua"
+    dipakai = []
+    jumlah_poll = {"n": 0}
+
+    def rotasi_palsu(endpoint, body=None, timeout=60, kunci=None):
+        dipakai.append(kunci)
+        if body is not None and kunci == "kunci-satu":
+            raise core.urllib.error.HTTPError(
+                endpoint, 402, "Payment Required", {},
+                io.BytesIO(b'{"code":"insufficient_credits","credits_required":72}'),
+            )
+        if body is not None:
+            return {"id": "p9", "status": "queued", "credits_charged": 72}
+        jumlah_poll["n"] += 1
+        if jumlah_poll["n"] == 1:
+            return {"id": "p9", "status": "rendering"}
+        return {"id": "p9", "status": "complete", "downloads": [{"url": "https://contoh/v9.mp4"}]}
+
+    asli = (core._magichour, core.time.sleep, core.urllib.request.urlopen)
+    core._magichour = rotasi_palsu
+    core.time.sleep = lambda _s: None
+    core.urllib.request.urlopen = lambda req, timeout=None: Resp(MP4)
+    try:
+        data, ekst = core.buat_video("ombak pantai")
+    finally:
+        core._magichour, core.time.sleep, core.urllib.request.urlopen = asli
+        core.ENV.pop("MAGICHOUR_API_KEYS", None)
+    assert (data, ekst) == (MP4, "mp4")
+    assert "kunci-satu" in core.VIDEO_MATI, "kunci 402 harus ditandai mati"
+    assert dipakai[0] == "kunci-satu" and dipakai[1] == "kunci-dua", dipakai
+    assert dipakai[-1] == "kunci-dua", "polling pakai kunci kedua"
+    core.VIDEO_MATI.clear()
 
 
 def test_kredit_habis():
+    core.VIDEO_MATI.clear()
     core.ENV["MAGICHOUR_API_KEY"] = "uji"
 
-    def kredit_palsu(endpoint, body=None, timeout=60):
+    def kredit_palsu(endpoint, body=None, timeout=60, kunci=None):
         raise core.urllib.error.HTTPError(
             endpoint, 402, "Payment Required", {},
             io.BytesIO(b'{"code":"insufficient_credits","credits_required":120}'),
@@ -76,9 +120,10 @@ def test_kredit_habis():
     asli = core._magichour
     core._magichour = kredit_palsu
     try:
-        assert core.buat_video("apa saja") == (b"", "kredit"), "HTTP 402 harus jadi sinyal kredit habis"
+        assert core.buat_video("apa saja") == (b"", "kredit"), "402 di kunci terakhir harus jadi sinyal kredit habis"
     finally:
         core._magichour = asli
+        core.VIDEO_MATI.clear()
 
 
 def test_video_mati():
@@ -92,6 +137,7 @@ def test_video_mati():
 if __name__ == "__main__":
     test_prompt_video_gate()
     test_buat_video()
+    test_rotasi_kunci()
     test_kredit_habis()
     test_video_mati()
-    print("ok: 4 pemeriksaan video lulus")
+    print("ok: 5 pemeriksaan video lulus")

@@ -280,13 +280,38 @@ VIDEO_AWALAN = re.compile(
 )
 
 
+VIDEO_MATI = set()  # kunci yang sudah balas 402 (kredit habis) di proses ini
+
+
+def _kunci_semua():
+    """Daftar kunci Magic Hour: MAGICHOUR_API_KEYS dipisah koma, atau MAGICHOUR_API_KEY[,_2.._8]."""
+    daftar = [k.strip() for k in ENV.get("MAGICHOUR_API_KEYS", "").split(",") if k.strip()]
+    for akhiran in ("", "_2", "_3", "_4", "_5", "_6", "_7", "_8"):
+        k = (ENV.get("MAGICHOUR_API_KEY" + akhiran, "") or "").strip()
+        if k and k not in daftar:
+            daftar.append(k)
+    if not daftar:
+        k = (ENV.get("MAGIC_HOUR_API_KEY", "") or "").strip()
+        if k:
+            daftar.append(k)
+    return daftar
+
+
 def _kunci_video():
-    return (ENV.get("MAGICHOUR_API_KEY", "") or ENV.get("MAGIC_HOUR_API_KEY", "")).strip()
+    """Kunci hidup pertama (belum kena 402). "" kalau semua habis."""
+    for k in _kunci_semua():
+        if k not in VIDEO_MATI:
+            return k
+    return ""
+
+
+def _nama_kunci(kunci):
+    return "..." + kunci[-6:]
 
 
 def prompt_video(teks):
     """Balikkan prompt kalau pesan minta video. None kalau bukan, atau kunci belum ada."""
-    if not _kunci_video():
+    if not _kunci_semua():
         return None
     cocok = VIDEO_AWALAN.match((teks or "").strip())
     if not cocok:
@@ -297,13 +322,14 @@ def prompt_video(teks):
     return sisa
 
 
-def _magichour(endpoint, body=None, timeout=60):
+def _magichour(endpoint, body=None, timeout=60, kunci=None):
     """GET kalau body None, POST kalau ada body. Balikkan JSON."""
+    kunci = kunci or _kunci_video()
     req = urllib.request.Request(
         "https://api.magichour.ai" + endpoint,
         data=json.dumps(body).encode() if body is not None else None,
         headers={
-            "Authorization": f"Bearer {_kunci_video()}",
+            "Authorization": f"Bearer {kunci}",
             "Content-Type": "application/json",
             "Accept": "application/json",
         },
@@ -313,8 +339,29 @@ def _magichour(endpoint, body=None, timeout=60):
         return json.loads(resp.read().decode())
 
 
+def _video_tugas(body):
+    """Coba kunci hidup satu per satu sampai ada yang menerima tugas -> (tugas, kunci)."""
+    for _ in range(len(_kunci_semua())):
+        kunci = _kunci_video()
+        if not kunci:
+            break
+        try:
+            return _magichour("/v1/text-to-video", body, kunci=kunci), kunci
+        except urllib.error.HTTPError as exc:
+            isi = exc.read().decode("utf-8", "replace")[:300]
+            print(f"[!] magichour HTTP {exc.code} ({_nama_kunci(kunci)}): {isi}", flush=True)
+            if exc.code not in (401, 402, 403):
+                return None, ""
+            VIDEO_MATI.add(kunci)
+            print(f"[~] kunci {_nama_kunci(kunci)} ditolak/habis (HTTP {exc.code}), pindah kunci", flush=True)
+        except Exception as exc:
+            print(f"[!] magichour video gagal ({_nama_kunci(kunci)}): {type(exc).__name__}: {exc}", flush=True)
+            return None, ""
+    return None, ""
+
+
 def buat_video(prompt):
-    """Video lewat Magic Hour (async job + polling) -> (bytes mp4, "mp4"); ("", "kredit") kalau kredit habis."""
+    """Video lewat Magic Hour (rotasi kunci kalau kredit habis) -> (bytes mp4, "mp4"); ("", "kredit") kalau semua habis."""
     if ENV.get("VIDEO_AKTIF", "1").strip() == "0":
         return b"", ""
     body = {
@@ -325,31 +372,28 @@ def buat_video(prompt):
         "resolution": ENV.get("VIDEO_UKURAN", "480p").strip(),
         "style": {"prompt": prompt[:1500]},
     }
-    try:
-        tugas = _magichour("/v1/text-to-video", body)
-    except urllib.error.HTTPError as exc:
-        isi = exc.read().decode("utf-8", "replace")[:300]
-        print(f"[!] magichour HTTP {exc.code}: {isi}", flush=True)
-        return b"", ("kredit" if exc.code == 402 else "")
-    except Exception as exc:
-        print(f"[!] magichour video gagal: {type(exc).__name__}: {exc}", flush=True)
-        return b"", ""
+    tugas, kunci = _video_tugas(body)
+    if not tugas:
+        return b"", ("kredit" if not _kunci_video() else "")
     tugas_id = (tugas or {}).get("id")
     if not tugas_id:
         print(f"[!] magichour video tanpa id: {str(tugas)[:200]}", flush=True)
         return b"", ""
     print(
         f"[~] video {tugas_id} masuk antre ({body['model']} {body['resolution']} {body['end_seconds']:.0f}s, "
-        f"{tugas.get('credits_charged')} kredit)",
+        f"{tugas.get('credits_charged')} kredit, kunci {_nama_kunci(kunci)})",
         flush=True,
     )
     batas = time.time() + int(ENV.get("VIDEO_TIMEOUT", "480"))
     while time.time() < batas:
         time.sleep(int(ENV.get("VIDEO_POLL", "5")))
         try:
-            hasil = _magichour(f"/v1/video-projects/{tugas_id}")
+            hasil = _magichour(f"/v1/video-projects/{tugas_id}", kunci=kunci)
         except urllib.error.HTTPError as exc:
-            print(f"[!] magichour poll HTTP {exc.code}: {exc.read().decode('utf-8', 'replace')[:200]}", flush=True)
+            isi = exc.read().decode("utf-8", "replace")[:200]
+            print(f"[!] magichour poll HTTP {exc.code}: {isi}", flush=True)
+            if exc.code in (401, 404):
+                return b"", ""
             continue
         except Exception as exc:
             print(f"[!] magichour poll gagal: {type(exc).__name__}: {exc}", flush=True)
