@@ -1594,7 +1594,11 @@ class Reina(discord.Client):
             await kirim(f"sebentar ya {nama}, aku render videonya dulu. bisa 1-4 menit.")
             data, ekst = await asyncio.to_thread(core.buat_video, prompt_video)
             if not data:
-                await kirim("maaf, videonya gagal dibuat. coba lagi ya?")
+                await kirim(
+                    "maaf, kredit video aku sudah habis. isi kredit dulu di magichour ya."
+                    if ekst == "kredit"
+                    else "maaf, videonya gagal dibuat. coba lagi ya?"
+                )
                 return
             path = f"/tmp/hana-video-{uuid.uuid4().hex[:6]}.{ekst or 'mp4'}"
             with open(path, "wb") as fh:

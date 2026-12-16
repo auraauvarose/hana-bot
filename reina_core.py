@@ -280,9 +280,13 @@ VIDEO_AWALAN = re.compile(
 )
 
 
+def _kunci_video():
+    return (ENV.get("MAGICHOUR_API_KEY", "") or ENV.get("MAGIC_HOUR_API_KEY", "")).strip()
+
+
 def prompt_video(teks):
     """Balikkan prompt kalau pesan minta video. None kalau bukan, atau kunci belum ada."""
-    if not ENV.get("ZHIPU_API_KEY", "").strip():
+    if not _kunci_video():
         return None
     cocok = VIDEO_AWALAN.match((teks or "").strip())
     if not cocok:
@@ -293,13 +297,16 @@ def prompt_video(teks):
     return sisa
 
 
-def _zhipu(endpoint, body=None, timeout=60):
+def _magichour(endpoint, body=None, timeout=60):
     """GET kalau body None, POST kalau ada body. Balikkan JSON."""
-    key = ENV.get("ZHIPU_API_KEY", "").strip()
     req = urllib.request.Request(
-        "https://open.bigmodel.cn/api/paas/v4/" + endpoint,
+        "https://api.magichour.ai" + endpoint,
         data=json.dumps(body).encode() if body is not None else None,
-        headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
+        headers={
+            "Authorization": f"Bearer {_kunci_video()}",
+            "Content-Type": "application/json",
+            "Accept": "application/json",
+        },
         method="POST" if body is not None else "GET",
     )
     with urllib.request.urlopen(req, timeout=timeout) as resp:
@@ -307,43 +314,55 @@ def _zhipu(endpoint, body=None, timeout=60):
 
 
 def buat_video(prompt):
-    """Video gratis lewat Zhipu CogVideoX-Flash (async job + polling) -> (bytes mp4, "mp4")."""
+    """Video lewat Magic Hour (async job + polling) -> (bytes mp4, "mp4"); ("", "kredit") kalau kredit habis."""
     if ENV.get("VIDEO_AKTIF", "1").strip() == "0":
         return b"", ""
     body = {
-        "model": ENV.get("VIDEO_MODEL", "cogvideox-flash").strip(),
-        "prompt": prompt[:500],
-        "quality": ENV.get("VIDEO_KUALITAS", "speed").strip(),
-        "size": ENV.get("VIDEO_UKURAN", "1280x960").strip(),
-        "fps": int(ENV.get("VIDEO_FPS", "30")),
+        "name": "hana",
+        "end_seconds": float(ENV.get("VIDEO_DETIK", "3")),
+        "aspect_ratio": ENV.get("VIDEO_RASIO", "16:9").strip(),
+        "model": ENV.get("VIDEO_MODEL", "ltx-2.5").strip(),
+        "resolution": ENV.get("VIDEO_UKURAN", "480p").strip(),
+        "style": {"prompt": prompt[:1500]},
     }
     try:
-        tugas = _zhipu("videos/generations", body)
+        tugas = _magichour("/v1/text-to-video", body)
+    except urllib.error.HTTPError as exc:
+        isi = exc.read().decode("utf-8", "replace")[:300]
+        print(f"[!] magichour HTTP {exc.code}: {isi}", flush=True)
+        return b"", ("kredit" if exc.code == 402 else "")
     except Exception as exc:
-        print(f"[!] zhipu video gagal: {type(exc).__name__}: {exc}", flush=True)
+        print(f"[!] magichour video gagal: {type(exc).__name__}: {exc}", flush=True)
         return b"", ""
     tugas_id = (tugas or {}).get("id")
     if not tugas_id:
-        print(f"[!] zhipu video tanpa id: {str(tugas)[:200]}", flush=True)
+        print(f"[!] magichour video tanpa id: {str(tugas)[:200]}", flush=True)
         return b"", ""
-    print(f"[~] video {tugas_id} masuk antre ({body['size']})", flush=True)
+    print(
+        f"[~] video {tugas_id} masuk antre ({body['model']} {body['resolution']} {body['end_seconds']:.0f}s, "
+        f"{tugas.get('credits_charged')} kredit)",
+        flush=True,
+    )
     batas = time.time() + int(ENV.get("VIDEO_TIMEOUT", "480"))
     while time.time() < batas:
         time.sleep(int(ENV.get("VIDEO_POLL", "5")))
         try:
-            hasil = _zhipu(f"async-result/{tugas_id}")
+            hasil = _magichour(f"/v1/video-projects/{tugas_id}")
+        except urllib.error.HTTPError as exc:
+            print(f"[!] magichour poll HTTP {exc.code}: {exc.read().decode('utf-8', 'replace')[:200]}", flush=True)
+            continue
         except Exception as exc:
-            print(f"[!] zhipu poll gagal: {type(exc).__name__}: {exc}", flush=True)
+            print(f"[!] magichour poll gagal: {type(exc).__name__}: {exc}", flush=True)
             continue
-        status = (hasil.get("task_status") or "").upper()
-        if status == "FAIL":
-            print(f"[!] zhipu video gagal render: {str(hasil)[:200]}", flush=True)
+        status = (hasil.get("status") or "").lower()
+        if status in ("error", "canceled"):
+            print(f"[!] magichour video {status}: {str((hasil or {}).get('error'))[:200]}", flush=True)
             return b"", ""
-        if status != "SUCCESS":
+        if status != "complete":
             continue
-        url = (((hasil.get("video_result") or [{}])[0] or {}).get("url") or "").strip()
+        url = (((hasil.get("downloads") or [{}])[0] or {}).get("url") or "").strip()
         if not url:
-            print("[!] zhipu SUCCESS tanpa url video", flush=True)
+            print("[!] magichour complete tanpa url unduhan", flush=True)
             return b"", ""
         try:
             req = urllib.request.Request(url, headers={"User-Agent": "Hana/1.0"})

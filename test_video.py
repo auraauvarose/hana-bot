@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
-"""Cek alur video Zhipu tanpa jaringan: deteksi prompt, payload, polling, unduh."""
+"""Cek alur video Magic Hour tanpa jaringan: deteksi prompt, payload, polling, kredit habis."""
+import io
+
 import reina_core as core
 
 MP4 = b"\x00\x00\x00\x18ftypmp42" + b"x" * 20000
@@ -20,9 +22,10 @@ class Resp:
 
 
 def test_prompt_video_gate():
-    core.ENV.pop("ZHIPU_API_KEY", None)
+    core.ENV.pop("MAGICHOUR_API_KEY", None)
+    core.ENV.pop("MAGIC_HOUR_API_KEY", None)
     assert core.prompt_video("buat video kucing lucu") is None, "tanpa kunci bot tidak boleh janji video"
-    core.ENV["ZHIPU_API_KEY"] = "uji"
+    core.ENV["MAGICHOUR_API_KEY"] = "uji"
     assert core.prompt_video("buat video kucing lucu") == "kucing lucu"
     assert core.prompt_video("tolong bikin video: hujan di kota") == "hujan di kota"
     assert core.prompt_video("gapapa kok") is None
@@ -30,36 +33,55 @@ def test_prompt_video_gate():
 
 
 def test_buat_video():
-    core.ENV["ZHIPU_API_KEY"] = "uji"
+    core.ENV["MAGICHOUR_API_KEY"] = "uji"
     panggilan = []
     jumlah_poll = {"n": 0}
 
-    def zhipu_palsu(endpoint, body=None, timeout=60):
+    def magichour_palsu(endpoint, body=None, timeout=60):
         panggilan.append((endpoint, body))
         if body is not None:
-            return {"id": "t1", "task_status": "PROCESSING"}
+            return {"id": "p1", "status": "queued", "credits_charged": 72}
         jumlah_poll["n"] += 1
         if jumlah_poll["n"] == 1:
-            return {"task_status": "PROCESSING"}
-        return {"task_status": "SUCCESS", "video_result": [{"url": "https://contoh/v.mp4"}]}
+            return {"id": "p1", "status": "rendering"}
+        return {"id": "p1", "status": "complete", "downloads": [{"url": "https://contoh/v.mp4"}]}
 
-    asli = (core._zhipu, core.time.sleep, core.urllib.request.urlopen)
-    core._zhipu = zhipu_palsu
+    asli = (core._magichour, core.time.sleep, core.urllib.request.urlopen)
+    core._magichour = magichour_palsu
     core.time.sleep = lambda _s: None
     core.urllib.request.urlopen = lambda req, timeout=None: Resp(MP4)
     try:
         data, ekst = core.buat_video("kucing lucu")
     finally:
-        core._zhipu, core.time.sleep, core.urllib.request.urlopen = asli
+        core._magichour, core.time.sleep, core.urllib.request.urlopen = asli
     assert (data, ekst) == (MP4, "mp4"), f"hasil aneh: {len(data)} byte {ekst!r}"
     kirim = panggilan[0]
-    assert kirim[0] == "videos/generations"
-    assert kirim[1]["model"] == "cogvideox-flash"
-    assert kirim[1]["prompt"] == "kucing lucu"
-    assert panggilan[-1][0] == "async-result/t1", panggilan
+    assert kirim[0] == "/v1/text-to-video"
+    assert kirim[1]["model"] == "ltx-2.5"
+    assert kirim[1]["resolution"] == "480p"
+    assert kirim[1]["end_seconds"] == 3.0
+    assert kirim[1]["style"]["prompt"] == "kucing lucu"
+    assert panggilan[-1][0] == "/v1/video-projects/p1", panggilan
 
 
-def test_buat_video_mati():
+def test_kredit_habis():
+    core.ENV["MAGICHOUR_API_KEY"] = "uji"
+
+    def kredit_palsu(endpoint, body=None, timeout=60):
+        raise core.urllib.error.HTTPError(
+            endpoint, 402, "Payment Required", {},
+            io.BytesIO(b'{"code":"insufficient_credits","credits_required":120}'),
+        )
+
+    asli = core._magichour
+    core._magichour = kredit_palsu
+    try:
+        assert core.buat_video("apa saja") == (b"", "kredit"), "HTTP 402 harus jadi sinyal kredit habis"
+    finally:
+        core._magichour = asli
+
+
+def test_video_mati():
     core.ENV["VIDEO_AKTIF"] = "0"
     try:
         assert core.buat_video("apa saja") == (b"", "")
@@ -70,5 +92,6 @@ def test_buat_video_mati():
 if __name__ == "__main__":
     test_prompt_video_gate()
     test_buat_video()
-    test_buat_video_mati()
-    print("ok: 3 pemeriksaan video lulus")
+    test_kredit_habis()
+    test_video_mati()
+    print("ok: 4 pemeriksaan video lulus")
