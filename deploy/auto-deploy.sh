@@ -11,6 +11,11 @@ git fetch --quiet origin main
 baru=$(git rev-parse origin/main)
 lama=$(git rev-parse HEAD)
 if [ "$baru" != "$lama" ]; then
+    # Jangan restart saat Hana memutar musik di voice: timer akan coba lagi siklus berikutnya.
+    if ! "$(dirname "$0")/voice-sibuk.sh"; then
+        echo "tunda deploy $(git rev-parse --short "$baru"): bot sedang memutar musik di voice"
+        exit 0
+    fi
     git reset --hard origin/main
     mkdir -p /var/lib/ai-bot
     git describe --tags --always > /var/lib/ai-bot/version 2>/dev/null || git rev-parse --short HEAD > /var/lib/ai-bot/version

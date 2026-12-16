@@ -23,6 +23,7 @@ from discord.ext import tasks
 import reina_core as core
 import tts_router
 
+VOICE_STATE_PATH = os.environ.get("HANA_VOICE_STATE", "/var/lib/ai-bot/voice-aktif")
 MUTE_PATH = "/var/lib/ai-bot/tts_mute"
 EMOJI = ["🩷", "💞", "🥺", "😤", "💌", "🌸"]
 GAYA_NAMA = {"tsundere": "Tsundere", "yandere": "Yandere", "deredere": "Deredere"}
@@ -1347,7 +1348,8 @@ class Reina(discord.Client):
         )
         core.ingat(self.con, user_id, nama, "user", f"[dokumen {dok['nama']}] {permintaan}")
         async with channel.typing():
-            hasil = core.ask_llm(
+            hasil = await asyncio.to_thread(
+                core.ask_llm,
                 [{"role": "user", "text": prompt}], nama,
                 model=self.model_server(channel),
                 persona=self.persona_server(channel),
@@ -1376,7 +1378,8 @@ class Reina(discord.Client):
         )
         core.ingat(self.con, user_id, nama, "user", teks)
         async with channel.typing():
-            hasil = core.ask_llm(
+            hasil = await asyncio.to_thread(
+                core.ask_llm,
                 [{"role": "user", "text": prompt}], nama,
                 model=self.model_server(channel),
                 persona=self.persona_server(channel),
@@ -1416,7 +1419,7 @@ class Reina(discord.Client):
             return
         path, dipakai = None, None
         try:
-            path, dipakai = tts_router.buat(mesin, teks)
+            path, dipakai = await asyncio.to_thread(tts_router.buat, mesin, teks)
         except Exception as exc:
             print(f"[!] tts {mesin} gagal total: {type(exc).__name__}: {exc}", flush=True)
         if path:
@@ -1577,7 +1580,7 @@ class Reina(discord.Client):
         kirim = inter.followup.send if inter is not None else channel.send
         prompt = core.prompt_gambar(teks)
         if prompt:
-            data, ext = core.buat_gambar(prompt)
+            data, ext = await asyncio.to_thread(core.buat_gambar, prompt)
             core.ingat(self.con, user_id, nama, "user", teks)
             if not data:
                 await kirim("maaf, gambar gagal dibuat. coba lagi ya?")
@@ -1621,10 +1624,11 @@ class Reina(discord.Client):
             except discord.HTTPException:
                 pass
         core.ingat(self.con, user_id, nama, "user", teks)
-        sumber = core.cari_web(teks) if len(teks) >= 12 else ""
+        sumber = await asyncio.to_thread(core.cari_web, teks) if len(teks) >= 12 else ""
         persona = (self.persona_server(channel) or core.load_persona()) + INFO_BOT
         try:
-            balas = core.ask_gemini(
+            balas = await asyncio.to_thread(
+                core.ask_gemini,
                 core.riwayat(self.con, user_id),
                 nama,
                 model=self.model_server(channel),
@@ -1825,9 +1829,23 @@ class Reina(discord.Client):
             "ajak mereka istirahat, satu-dua kalimat, lembut dan manja, tanpa emoji berlebihan",
         )
 
+    def _tandai_voice(self):
+        """Tulis/hapus penanda 'musik jalan' supaya auto-deploy menunda restart saat voice aktif."""
+        jalan = any((self.musik.get(gid) or {}).get("lagu_aktif") for gid in self.kanal_voice)
+        try:
+            if jalan:
+                os.makedirs(os.path.dirname(VOICE_STATE_PATH), exist_ok=True)
+                with open(VOICE_STATE_PATH, "w") as fh:
+                    fh.write(str(int(dt.datetime.now().timestamp())))
+            elif os.path.exists(VOICE_STATE_PATH):
+                os.remove(VOICE_STATE_PATH)
+        except OSError as exc:
+            print(f"[!] penanda voice gagal: {type(exc).__name__}: {exc}", flush=True)
+
     @tasks.loop(seconds=20)
     async def jaga_voice(self):
         """Kalau sesi voice putus saat musik jalan, Hana balik ke voice dan ulangi lagunya."""
+        self._tandai_voice()
         for guild_id, kanal in list(self.kanal_voice.items()):
             data = self.musik.get(guild_id) or {}
             lagu = data.get("lagu_aktif")
