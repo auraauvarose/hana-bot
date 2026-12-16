@@ -273,6 +273,93 @@ def buat_gambar(prompt, ukuran=None):
     return data, ("png" if "png" in jenis else "jpg")
 
 
+VIDEO_AWALAN = re.compile(
+    r"(?:(?:tolong\s+)?(?:buatkan|buat|bikin|bikinin|generate)\s+video|videoin|video\s+dari)\b"
+    r"[\s:,\-]*(.*)$",
+    re.I,
+)
+
+
+def prompt_video(teks):
+    """Balikkan prompt kalau pesan minta video. None kalau bukan, atau kunci belum ada."""
+    if not ENV.get("ZHIPU_API_KEY", "").strip():
+        return None
+    cocok = VIDEO_AWALAN.match((teks or "").strip())
+    if not cocok:
+        return None
+    sisa = (cocok.group(1) or "").strip(" :,-\"'")
+    if len(sisa) < 3 or sisa.lower().startswith(("ini", "itu", "nya", "yang", "kamu", "aku", "dia")):
+        return None
+    return sisa
+
+
+def _zhipu(endpoint, body=None, timeout=60):
+    """GET kalau body None, POST kalau ada body. Balikkan JSON."""
+    key = ENV.get("ZHIPU_API_KEY", "").strip()
+    req = urllib.request.Request(
+        "https://open.bigmodel.cn/api/paas/v4/" + endpoint,
+        data=json.dumps(body).encode() if body is not None else None,
+        headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
+        method="POST" if body is not None else "GET",
+    )
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        return json.loads(resp.read().decode())
+
+
+def buat_video(prompt):
+    """Video gratis lewat Zhipu CogVideoX-Flash (async job + polling) -> (bytes mp4, "mp4")."""
+    if ENV.get("VIDEO_AKTIF", "1").strip() == "0":
+        return b"", ""
+    body = {
+        "model": ENV.get("VIDEO_MODEL", "cogvideox-flash").strip(),
+        "prompt": prompt[:500],
+        "quality": ENV.get("VIDEO_KUALITAS", "speed").strip(),
+        "size": ENV.get("VIDEO_UKURAN", "1280x960").strip(),
+        "fps": int(ENV.get("VIDEO_FPS", "30")),
+    }
+    try:
+        tugas = _zhipu("videos/generations", body)
+    except Exception as exc:
+        print(f"[!] zhipu video gagal: {type(exc).__name__}: {exc}", flush=True)
+        return b"", ""
+    tugas_id = (tugas or {}).get("id")
+    if not tugas_id:
+        print(f"[!] zhipu video tanpa id: {str(tugas)[:200]}", flush=True)
+        return b"", ""
+    print(f"[~] video {tugas_id} masuk antre ({body['size']})", flush=True)
+    batas = time.time() + int(ENV.get("VIDEO_TIMEOUT", "480"))
+    while time.time() < batas:
+        time.sleep(int(ENV.get("VIDEO_POLL", "5")))
+        try:
+            hasil = _zhipu(f"async-result/{tugas_id}")
+        except Exception as exc:
+            print(f"[!] zhipu poll gagal: {type(exc).__name__}: {exc}", flush=True)
+            continue
+        status = (hasil.get("task_status") or "").upper()
+        if status == "FAIL":
+            print(f"[!] zhipu video gagal render: {str(hasil)[:200]}", flush=True)
+            return b"", ""
+        if status != "SUCCESS":
+            continue
+        url = (((hasil.get("video_result") or [{}])[0] or {}).get("url") or "").strip()
+        if not url:
+            print("[!] zhipu SUCCESS tanpa url video", flush=True)
+            return b"", ""
+        try:
+            req = urllib.request.Request(url, headers={"User-Agent": "Hana/1.0"})
+            with urllib.request.urlopen(req, timeout=180) as resp:
+                data = resp.read()
+        except Exception as exc:
+            print(f"[!] unduh video gagal: {type(exc).__name__}: {exc}", flush=True)
+            return b"", ""
+        if len(data) < 10000:
+            print(f"[!] unduh video cuma {len(data)} byte", flush=True)
+            return b"", ""
+        return data, "mp4"
+    print(f"[!] video {tugas_id} lewat batas waktu", flush=True)
+    return b"", ""
+
+
 def ask_llm(turns, nama_tampilan, model=None, key=None, persona=None, gambar=None, sumber="", maks=900, sitasi=True):
     """turns: [{'role': 'user'|'model', 'text': str}] + gambar: [data-URL/URL] -> teks balasan ("" kalau kosong)."""
     cadangan = ENV.get("LLM_MODEL", "gpt-6-luna")

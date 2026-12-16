@@ -11,6 +11,7 @@ import logging
 import os
 import random
 import re
+import subprocess
 import uuid
 from zoneinfo import ZoneInfo
 
@@ -796,6 +797,25 @@ def _opsi_ffmpeg(item):
     return " ".join(opsi)
 
 
+def _kecilkan_video(path, batas=9_500_000):
+    """Perkecil MP4 lewat ffmpeg kalau melebihi batas lampiran Discord (10 MB)."""
+    if os.path.getsize(path) <= batas:
+        return path
+    kecil = path.replace(".mp4", "-kecil.mp4")
+    try:
+        subprocess.run(
+            ["ffmpeg", "-y", "-loglevel", "error", "-i", path,
+             "-vf", "scale=-2:720", "-crf", "32", "-preset", "veryfast", kecil],
+            check=True, timeout=300,
+        )
+    except Exception as exc:
+        print(f"[!] ffmpeg perkecil gagal: {type(exc).__name__}: {exc}", flush=True)
+        return path
+    if os.path.exists(kecil) and os.path.getsize(kecil) < os.path.getsize(path):
+        return kecil
+    return path
+
+
 def cari_anggota(guild, nama):
     """Cocokkan username/display name (case-insensitive, boleh tanpa titik awal)."""
     target = nama.lower().lstrip("@")
@@ -1567,6 +1587,29 @@ class Reina(discord.Client):
                 content=f"ini gambar {prompt[:150]}",
             )
             core.ingat(self.con, user_id, nama, "model", f"(mengirim gambar: {prompt[:200]})")
+            return
+        prompt_video = core.prompt_video(teks)
+        if prompt_video:
+            core.ingat(self.con, user_id, nama, "user", teks)
+            await kirim(f"sebentar ya {nama}, aku render videonya dulu. bisa 1-4 menit.")
+            data, ekst = await asyncio.to_thread(core.buat_video, prompt_video)
+            if not data:
+                await kirim("maaf, videonya gagal dibuat. coba lagi ya?")
+                return
+            path = f"/tmp/hana-video-{uuid.uuid4().hex[:6]}.{ekst or 'mp4'}"
+            with open(path, "wb") as fh:
+                fh.write(data)
+            path = _kecilkan_video(path)
+            await kirim(
+                file=discord.File(path, filename=os.path.basename(path)),
+                content=f"ini videonya: {prompt_video[:150]}",
+            )
+            core.ingat(self.con, user_id, nama, "model", f"(mengirim video: {prompt_video[:200]})")
+            for sisa in {path, path.replace("-kecil.mp4", ".mp4")}:
+                try:
+                    os.remove(sisa)
+                except OSError:
+                    pass
             return
         if random.random() < 0.15:
             try:
