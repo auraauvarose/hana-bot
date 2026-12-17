@@ -218,6 +218,54 @@ def _ekstrak_ytsp(vid, judul="", durasi=0):
     }
 
 
+def _ekstrak_audius(q, batas=5):
+    """Ambil lagu full dari Audius (keyless, api.audius.co)."""
+    import json
+    import urllib.parse
+    import urllib.request
+
+    q = q.strip()
+    if not q:
+        raise ValueError("audius: kueri kosong")
+    hdr = {"User-Agent": "Mozilla/5.0"}
+
+    def ambil(url):
+        with urllib.request.urlopen(urllib.request.Request(url, headers=hdr), timeout=10) as r:
+            return json.load(r)
+
+    nodes = (ambil("https://api.audius.co").get("data") or [])[:3]
+    if not nodes:
+        raise ValueError("audius: node kosong")
+    galat = None
+    for host in nodes:
+        host = host.rstrip("/")
+        try:
+            res = ambil(
+                f"{host}/v1/tracks/search?query={urllib.parse.quote(q)}&app_name=hana-bot&limit={batas}"
+            )
+        except Exception as exc:
+            galat = exc
+            continue
+        for t in res.get("data") or []:
+            tid = t.get("id")
+            if not tid or t.get("is_streamable") is False or not (t.get("duration") or 0):
+                continue
+            user = t.get("user") or {}
+            judul = t.get("title") or q
+            artis = user.get("name") or ""
+            gambar = (t.get("artwork") or {}).get("480x480", "")
+            return {
+                "judul": f"{artis} - {judul}" if artis else judul,
+                "url": f"{host}/v1/tracks/{tid}/stream?app_name=hana-bot",
+                "web": "https://audius.co" + (t.get("permalink") or ""),
+                "durasi": int(t.get("duration") or 0),
+                "headers": hdr,
+                "sumber": "Audius",
+                "thumb": gambar,
+            }
+    raise galat or ValueError(f"audius: tidak ada hasil untuk {q[:80]}")
+
+
 def _ekstrak_soundcloud(q, batas=8):
     """Ambil hasil SoundCloud pertama yang bukan DRM (DRM bikin queue mati)."""
     import yt_dlp
@@ -779,8 +827,10 @@ def _info_lagu(kueri, preview="", judul=""):
         ).strip()
         eks = None
         tugas_sc = None
+        tugas_aud = None
         if cari and not re.match(r"https?://", cari, re.I):
-            eks = ThreadPoolExecutor(max_workers=1)
+            eks = ThreadPoolExecutor(max_workers=2)
+            tugas_aud = eks.submit(_ekstrak_audius, cari)
             tugas_sc = eks.submit(_ekstrak_soundcloud, cari)
         try:
             if not kandidat:
@@ -788,20 +838,24 @@ def _info_lagu(kueri, preview="", judul=""):
             if not kandidat:
                 raise ValueError(f"tidak ada hasil untuk: {q[:80]}")
             # Coba beberapa hasil YouTube. Hasil #1 sering tidak tersedia/DRM;
-            # yt-dlp dulu (paling cepat gagal), lalu SoundCloud yang sudah jalan
-            # paralel, baru ytsp/cosmicx sebagai cadangan.
+            # yt-dlp dulu (paling cepat gagal), lalu Audius/SoundCloud yang sudah
+            # jalan paralel, baru ytsp/cosmicx sebagai cadangan.
             for i, (vid, judul, durasi) in enumerate(kandidat):
                 try:
                     return _ekstrak_audio(f"https://www.youtube.com/watch?v={vid}")
                 except Exception as exc:
                     galat = exc
                     print(f"[!] yt-dlp {vid} gagal: {type(exc).__name__}: {exc}", flush=True)
-                if i == 0 and tugas_sc is not None:
-                    try:
-                        return tugas_sc.result(timeout=20)
-                    except Exception as exc:
-                        galat = exc
-                        tugas_sc = None
+                if i == 0:
+                    for tugas in (tugas_aud, tugas_sc):
+                        if tugas is None:
+                            continue
+                        try:
+                            return tugas.result(timeout=20)
+                        except Exception as exc:
+                            galat = exc
+                            print(f"[!] {type(exc).__name__}: {exc}", flush=True)
+                    tugas_aud = tugas_sc = None
                 try:
                     return _ekstrak_ytsp(vid, judul, durasi)
                 except Exception as exc:
