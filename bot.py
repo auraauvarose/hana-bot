@@ -299,6 +299,20 @@ def _id_youtube(q):
     return m.group(1) if m else ""
 
 
+_KATA_INDONESIA = {
+    "yang", "dan", "di", "ke", "dari", "untuk", "dengan", "aku", "kamu", "kau", "ku",
+    "tak", "tidak", "cinta", "hati", "lagu", "indonesia", "kangen", "rindu", "sayang",
+    "kasih", "senja", "hujan", "mantan", "sakit", "bahagia", "dj", "koplo", "dangdut",
+    "campursari", "tulus", "dewa", "sheila", "peterpan", "noah", "dmasiv", "nike",
+}
+
+
+def _terindikasi_indonesia(q):
+    """Heuristik kasar: kueri lagu Indonesia -> jangan pakai Audius (banyak bootleg)."""
+    kata = set(re.findall(r"[a-z]+", q.lower()))
+    return bool(kata & _KATA_INDONESIA)
+
+
 def _cari_video_ids(q, batas=5):
     """Cari beberapa kandidat videoId; hasil pertama bisa saja tidak tersedia."""
     import yt_dlp
@@ -830,7 +844,8 @@ def _info_lagu(kueri, preview="", judul=""):
         tugas_aud = None
         if cari and not re.match(r"https?://", cari, re.I):
             eks = ThreadPoolExecutor(max_workers=2)
-            tugas_aud = eks.submit(_ekstrak_audius, cari)
+            if not _terindikasi_indonesia(cari):
+                tugas_aud = eks.submit(_ekstrak_audius, cari)
             tugas_sc = eks.submit(_ekstrak_soundcloud, cari)
         try:
             if not kandidat:
