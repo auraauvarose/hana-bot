@@ -10,5 +10,21 @@ for m in core.MODEL_GATEWAY:
 
 bot = open("bot.py", encoding="utf-8").read()
 assert 'name="list-model"' in bot, "command /list-model belum terdaftar"
+assert 'name="model-image"' in bot, "command /model-image belum terdaftar"
+assert core.MODEL_GAMBAR_TERSEDIA == ("gpt-image-2.6-flare", "gpt-image-2.6-sunburst")
+assert "Model sekarang" in bot, "pilihan Model sekarang belum ada"
 assert "_kirim_list_model" in bot and "not in (400, 403)" in open("reina_core.py", encoding="utf-8").read()
+
+import base64, json
+class _Respon:
+    def __init__(self, payload): self._payload = payload
+    def read(self): return json.dumps(self._payload).encode()
+    def __enter__(self): return self
+    def __exit__(self, *a): pass
+
+core.urllib.request.urlopen = lambda req, timeout=None: _Respon(
+    {"data": [{"b64_json": base64.b64encode(b"x" * 6000).decode()}]}
+)
+data, ext = core.buat_gambar_gateway("kucing", "gpt-image-2.6-flare")
+assert data == b"x" * 6000 and ext == "png", "decode gambar gateway salah"
 print("ok: daftar model lulus")

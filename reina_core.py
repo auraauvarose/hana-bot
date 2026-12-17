@@ -363,10 +363,48 @@ def buat_gambar_cf(prompt):
         return b"", ""
     return data, "jpg"
 
-def buat_gambar(prompt, ukuran=None):
-    """Gambar gratis: Cloudflare flux dulu, cadangan Pollinations -> (bytes, ekstensi)."""
+# Model gambar yang bisa dipilih lewat /model-image (batas Discord 25).
+MODEL_GAMBAR_TERSEDIA = (
+    "gpt-image-2.6-flare",
+    "gpt-image-2.6-sunburst",
+)
+
+
+def buat_gambar_gateway(prompt, model):
+    """Gambar lewat gateway hex (/images/generations) -> (bytes, ekstensi)."""
+    body = json.dumps({"model": model, "prompt": prompt[:2000], "n": 1}).encode()
+    req = urllib.request.Request(
+        llm_base() + "/images/generations",
+        data=body,
+        method="POST",
+        headers={
+            "Content-Type": "application/json",
+            "Authorization": f"Bearer {llm_key()}",
+            "User-Agent": "Reina/1.0",
+        },
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=180) as resp:
+            hasil = json.loads(resp.read().decode())
+        b64 = ((hasil or {}).get("data") or [{}])[0].get("b64_json") or ""
+        data = base64.b64decode(b64)
+    except Exception as exc:
+        print(f"[!] gateway gambar {model} gagal: {type(exc).__name__}: {exc}", flush=True)
+        return b"", ""
+    if len(data) < 5000:
+        print(f"[!] gateway gambar {model} balas {len(data)} byte, bukan gambar", flush=True)
+        return b"", ""
+    return data, "png"
+
+
+def buat_gambar(prompt, ukuran=None, model=None):
+    """Gambar: model gateway kalau dipilih, lalu Cloudflare flux, cadangan Pollinations."""
     if ENV.get("GAMBAR_AKTIF", "1").strip() == "0":
         return b"", ""
+    if model in MODEL_GAMBAR_TERSEDIA:
+        data, ekstensi = buat_gambar_gateway(prompt, model)
+        if data:
+            return data, ekstensi
     data, ekstensi = buat_gambar_cf(prompt)
     if data:
         return data, ekstensi

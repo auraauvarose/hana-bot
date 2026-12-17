@@ -971,6 +971,26 @@ class Reina(discord.Client):
                 "pilihan nempel sampai diganti lagi lewat /model."
             )
 
+        @self.tree.command(name="model-image", description="Pilih model gambar Hana untuk satu server")
+        @app_commands.describe(pilihan="Model yang dipakai Hana waktu membuat gambar di server ini")
+        @app_commands.choices(pilihan=[
+            app_commands.Choice(name="Model sekarang", value="sekarang"),
+            *[app_commands.Choice(name=m, value=m) for m in core.MODEL_GAMBAR_TERSEDIA],
+        ])
+        async def model_image(inter: discord.Interaction, pilihan: app_commands.Choice[str]):
+            kunci = self.kunci_gaya(inter)
+            if not kunci:
+                await inter.response.send_message("command ini cuma bisa dipakai di dalam server.", ephemeral=True)
+                return
+            nilai = "" if pilihan.value == "sekarang" else pilihan.value
+            core.set_pengaturan(self.con, f"{kunci}:model_gambar", nilai)
+            nama = nilai or "model sekarang (bawaan)"
+            await inter.response.send_message(
+                f"oke, mulai sekarang gambar aku pakai **{nama}** "
+                "buat semua gambar di server ini ya.\n"
+                "pilihan nempel sampai diganti lagi lewat /model-image."
+            )
+
         @self.tree.command(name="list-model", description="Daftar semua model AI Hana + status online/offline")
         async def list_model(inter: discord.Interaction):
             await inter.response.defer(thinking=True)
@@ -1095,6 +1115,7 @@ class Reina(discord.Client):
                 "`/gambar` — minta gambar\n"
                 "`/kepribadian` — ganti sifat untuk server ini\n"
                 "`/model` — pilih otak AI untuk server ini\n"
+                "`/model-image` — pilih model gambar untuk server ini\n"
                 "`/list-model` — daftar semua model + status online/offline\n"
                 "`/type-voice` — pilih mesin suara\n"
                 "`/stop-voice` — matikan suara\n"
@@ -1520,6 +1541,10 @@ class Reina(discord.Client):
             pilihan = "qwen4-35b-abliterated"
         return pilihan if pilihan in core.MODEL_TERSEDIA else None
 
+    def model_gambar_server(self, sasaran):
+        pilihan = core.get_pengaturan(self.con, f"{self.kunci_gaya(sasaran)}:model_gambar", "")
+        return pilihan if pilihan in core.MODEL_GAMBAR_TERSEDIA else None
+
     def persona_server(self, sasaran):
         return core.load_gaya(core.get_pilihan_gaya(self.con, self.kunci_gaya(sasaran)))
 
@@ -1637,7 +1662,9 @@ class Reina(discord.Client):
         kirim = inter.followup.send if inter is not None else channel.send
         prompt = core.prompt_gambar(teks)
         if prompt:
-            data, ext = await asyncio.to_thread(core.buat_gambar, prompt)
+            data, ext = await asyncio.to_thread(
+                core.buat_gambar, prompt, model=self.model_gambar_server(channel)
+            )
             core.ingat(self.con, user_id, nama, "user", teks)
             if not data:
                 await kirim("maaf, gambar gagal dibuat. coba lagi ya?")
