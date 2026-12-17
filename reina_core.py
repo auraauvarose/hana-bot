@@ -10,6 +10,7 @@ import random
 import re
 import urllib.parse
 import sqlite3
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -762,15 +763,27 @@ MODEL_GATEWAY = (
 )
 
 
-def model_gateway_online():
+_STATUS_LOCK = threading.Lock()
+_STATUS_CACHE = {"at": 0.0, "hasil": None}
+_STATUS_TTL = 30
+
+
+def model_gateway_online(ttl=None):
     """Daftar [(id, bool online)] untuk semua model gateway, dicek paralel
-    (maks 4 sekaligus supaya tidak kena 'Too many concurrent requests')."""
+    (maks 4 sekaligus supaya tidak kena 'Too many concurrent requests').
+    Cek yang sedang berjalan dipakai bersama: klik Refresh berkali-kali tidak
+    memicu probe ganda, dan hasil < 30 detik dipakai ulang."""
     import concurrent.futures as _cfw
 
-    ids = daftar_model_gateway() or list(MODEL_GATEWAY)
-    with _cfw.ThreadPoolExecutor(max_workers=3) as ex:
-        hasil = list(ex.map(model_online, ids))
-    return list(zip(ids, hasil))
+    with _STATUS_LOCK:
+        hasil = _STATUS_CACHE["hasil"]
+        if hasil and time.time() - _STATUS_CACHE["at"] < (_STATUS_TTL if ttl is None else ttl):
+            return hasil
+        ids = daftar_model_gateway() or list(MODEL_GATEWAY)
+        with _cfw.ThreadPoolExecutor(max_workers=4) as ex:
+            hasil = list(zip(ids, ex.map(lambda m: model_online(m, timeout=20), ids)))
+        _STATUS_CACHE.update(at=time.time(), hasil=hasil)
+        return hasil
 
 def pilihan_model_init(con):
     con.execute(
