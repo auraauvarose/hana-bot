@@ -166,6 +166,14 @@ def _kirim_chat(base, key, body):
 
 HEX_BASE_BAWAAN = "https://gateway.hexide.fun/v1"
 
+# Router lama yang model-model lamanya masih dipakai (qwen4, muse, deepseek-eco).
+NARA_BASE_BAWAAN = "https://router.bynara.id/v1"
+NARA_MODEL = (
+    "qwen4-35b-abliterated",
+    "muse-spark-1.3-contributor",
+    "deepseek-v4.1-flash-eco",
+)
+
 
 def llm_base():
     """Base URL router LLM aktif (env LLM_BASE, cadangan hex gateway)."""
@@ -175,6 +183,26 @@ def llm_base():
 def llm_key():
     """Kunci API router LLM aktif (env LLM_API_KEY, lalu HEX_API_KEY)."""
     return (ENV.get("LLM_API_KEY") or ENV.get("HEX_API_KEY") or "").strip()
+
+
+def nara_base():
+    """Base router bynara (khusus model lama NARA_MODEL)."""
+    return (ENV.get("NARA_BASE") or NARA_BASE_BAWAAN).rstrip("/")
+
+
+def nara_key():
+    return (ENV.get("NARA_API_KEY") or "").strip()
+
+
+def _bynara_ready():
+    return bool(nara_key())
+
+
+def _router_untuk(model):
+    """(base, key) untuk satu model: model NARA_MODEL pakai router bynara."""
+    if model in NARA_MODEL:
+        return nara_base(), nara_key()
+    return llm_base(), llm_key()
 
 
 def _hex_get(path, timeout=20):
@@ -199,37 +227,39 @@ def daftar_model_gateway():
         with urllib.request.urlopen(req, timeout=20) as resp:
             data = json.loads(resp.read().decode())
         ids = list((data or {}).get("models") or [])
-        if ids:
-            return ids
     except Exception:
-        pass
-    try:
-        data = _hex_get("/models")
-    except Exception as exc:
-        print(f"[!] daftar model gagal: {type(exc).__name__}: {exc}", flush=True)
-        return []
-    ids = [m.get("id") for m in (data or {}).get("data") or [] if m.get("id")]
+        ids = []
+    if not ids:
+        try:
+            data = _hex_get("/models")
+            ids = [m.get("id") for m in (data or {}).get("data") or [] if m.get("id")]
+        except Exception as exc:
+            print(f"[!] daftar model gagal: {type(exc).__name__}: {exc}", flush=True)
+            ids = []
+    if _bynara_ready():
+        ids = ids + [m for m in NARA_MODEL if m not in ids]
     return ids
 
 
 def model_online(model, timeout=60):
     """Cek satu model benar-benar menjawab: True/False. Model gambar dicek lewat
     /images/generations dengan prompt kosong -> 400 validasi = gateway hidup."""
+    base, kunci = _router_untuk(model)
     if "image" in (model or ""):
         body = json.dumps({"model": model, "prompt": "", "n": 1}).encode()
-        url = llm_base() + "/images/generations"
+        url = base + "/images/generations"
     else:
         body = json.dumps({
             "model": model,
             "messages": [{"role": "user", "content": "hi"}],
             "max_tokens": 2,
         }).encode()
-        url = llm_base() + "/chat/completions"
+        url = base + "/chat/completions"
     req = urllib.request.Request(
         url, data=body, method="POST",
         headers={
             "Content-Type": "application/json",
-            "Authorization": f"Bearer {llm_key()}",
+            "Authorization": f"Bearer {kunci}",
             "User-Agent": "Reina/1.0",
         },
     )
@@ -516,8 +546,8 @@ def ask_llm(turns, nama_tampilan, model=None, key=None, persona=None, gambar=Non
     """turns: [{'role': 'user'|'model', 'text': str}] + gambar: [data-URL/URL] -> teks balasan ("" kalau kosong)."""
     cadangan = ENV.get("LLM_MODEL", "gpt-6-luna")
     model = model or cadangan
-    key = key or llm_key()
-    base = llm_base()
+    base, kunci_router = _router_untuk(model)
+    key = key or kunci_router
     persona = persona or load_persona()
     sistem = f"{persona}\n\nLawan bicaramu sekarang: {nama_tampilan} (nama Discord mereka)."
     if sumber:
@@ -551,6 +581,7 @@ def ask_llm(turns, nama_tampilan, model=None, key=None, persona=None, gambar=Non
             raise
         print(f"[!] model {model} ditolak router, pakai cadangan {cadangan}", flush=True)
         body["model"] = cadangan
+        base, key = _router_untuk(cadangan)
         data = _kirim_chat(base, key, body)
     pilihan = (data or {}).get("choices") or []
     if not pilihan:
@@ -693,6 +724,9 @@ MODEL_TERSEDIA = (
     "claude-sonnet-5-5-cli",
     "claude-haiku-5-5-cli",
     "deepseek-v4.1-flash-1214",
+    "qwen4-35b-abliterated",
+    "muse-spark-1.3-contributor",
+    "deepseek-v4.1-flash-eco",
 )
 
 # Model yang benar-benar ada di gateway hex (dipakai /list-model).
@@ -722,6 +756,9 @@ MODEL_GATEWAY = (
     "gpt-image-2.5-sunburst",
     "gpt-image-2",
     "deepseek-v4.1-flash-1214",
+    "qwen4-35b-abliterated",
+    "muse-spark-1.3-contributor",
+    "deepseek-v4.1-flash-eco",
 )
 
 
