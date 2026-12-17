@@ -465,6 +465,48 @@ def _stop_musik(client, guild):
     return data
 
 
+def embed_list_model(daftar):
+    """Kotak (embed) daftar model AI + status online/offline."""
+    online = sum(1 for _, ok in daftar if ok)
+    baris = [
+        f"{'🟢 online' if ok else '🔴 offline'} — `{nama}`" for nama, ok in daftar
+    ]
+    emb = discord.Embed(
+        title="Model AI Hana",
+        description="\n".join(baris)[:4096],
+        color=0x5865F2,
+        timestamp=dt.datetime.now(dt.timezone.utc),
+    )
+    emb.set_footer(text=f"{online} online · {len(daftar) - online} offline · tekan Refresh untuk cek ulang")
+    return emb
+
+
+class TombolListModel(discord.ui.View):
+    """Tombol Refresh di kartu /list-model (persistent, tetap jalan setelah restart)."""
+
+    def __init__(self):
+        super().__init__(timeout=None)
+
+    @discord.ui.button(label="Refresh", emoji="🔄", style=discord.ButtonStyle.secondary,
+                       custom_id="hana_list_model_refresh")
+    async def refresh(self, inter, tombol):
+        await inter.response.defer()
+        try:
+            daftar = await asyncio.wait_for(
+                asyncio.to_thread(core.model_gateway_online), timeout=150
+            )
+        except Exception as exc:
+            print(f"[!] list-model refresh gagal: {type(exc).__name__}: {exc}", flush=True)
+            try:
+                await inter.followup.send(
+                    f"gagal cek ulang daftar model: `{type(exc).__name__}: {exc}`", ephemeral=True
+                )
+            except discord.HTTPException:
+                pass
+            return
+        await inter.edit_original_response(embed=embed_list_model(daftar), view=TombolListModel())
+
+
 class TombolMusik(discord.ui.View):
     """Tombol lewati/stop di kartu now-playing (persistent, tetap jalan setelah restart)."""
 
@@ -845,6 +887,7 @@ class Reina(discord.Client):
         core.pilihan_model_init(self.con)
         core.pengaturan_init(self.con)
         self.add_view(TombolMusik())  # tombol skip/stop tetap hidup setelah restart
+        self.add_view(TombolListModel())  # tombol Refresh di /list-model
 
         @self.tree.command(name="tanya", description="Tanya Reina apa saja")
         @app_commands.describe(pertanyaan="Yang mau kamu tanyakan atau ceritakan")
@@ -1464,12 +1507,7 @@ class Reina(discord.Client):
             print(f"[!] list-model gagal: {type(exc).__name__}: {exc}", flush=True)
             await inter.followup.send(f"gagal cek daftar model: `{type(exc).__name__}: {exc}`")
             return
-        online = [m for m, ok in daftar if ok]
-        offline = [m for m, ok in daftar if not ok]
-        baris = [f"**Model AI Hana** — {len(online)} online · {len(offline)} offline\n"]
-        for nama, ok in daftar:
-            baris.append(f"{'🟢 online' if ok else '🔴 offline'} — `{nama}`")
-        await inter.followup.send("\n".join(baris)[:1990])
+        await inter.followup.send(embed=embed_list_model(daftar), view=TombolListModel())
 
     def kunci_gaya(self, sasaran):
         """Kunci penyimpanan kepribadian: satu nilai per server, bukan per member."""
