@@ -1757,6 +1757,7 @@ class Reina(discord.Client):
         finally:
             _hapus_lokal(data.get("sekarang") or {})
             data["sekarang"] = None
+            data["lagu_aktif"] = None
             data["tugas"] = None
             data["stop"] = False
 
