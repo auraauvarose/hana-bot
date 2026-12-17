@@ -27,12 +27,6 @@ VOICE_STATE_PATH = os.environ.get("HANA_VOICE_STATE", "/var/lib/ai-bot/voice-akt
 MUTE_PATH = "/var/lib/ai-bot/tts_mute"
 EMOJI = ["🩷", "💞", "🥺", "😤", "💌", "🌸"]
 GAYA_NAMA = {"tsundere": "Tsundere", "yandere": "Yandere", "deredere": "Deredere"}
-MODEL_NAMA = {
-    "gpt-6-luna": "GPT-6 Luna",
-    "qwen4-35b-abliterated": "Qwen 4 35B Abliterated (bisa baca gambar)",
-    "muse-spark-1.3-contributor": "Muse Spark 1.3 Contributor",
-    "deepseek-v4.1-flash-eco": "DeepSeek V4.1 Flash Eco",
-}
 GAYA_KETERANGAN = {
     "tsundere": "jutek dan gengsian di luar, tapi sebenarnya perhatian dan peduli. kalau dipuji jadi salah tingkah.",
     "yandere": "manis dan penuh perhatian, tapi posesif dan gampang cemburu. dramatis ala anime.",
@@ -553,7 +547,7 @@ def embed_setup(con, guild):
             f"**Kanal sapaan** · {kanal.mention if kanal else 'belum diatur'}\n"
             f"**Jam sapaan** · {jam_pagi}:00 pagi & {jam_malam}:00 malam (WIB)\n"
             f"**Sapaan harian** · {'nyala' if nyala else 'mati'}\n"
-            f"**Model AI** · {MODEL_NAMA.get(model) or 'GPT-6 Luna (bawaan)'}\n"
+            f"**Model AI** · {model or 'gpt-6-luna (bawaan)'}\n"
             f"**Kepribadian** · {GAYA_NAMA.get(gaya, 'Tsundere')}"
         ),
         color=0xE8A0C8,
@@ -626,7 +620,7 @@ class MenuSetup(discord.ui.View):
         model = discord.ui.Select(
             placeholder="Model AI server ini", custom_id="setup_model", row=2,
             options=[
-                discord.SelectOption(label=MODEL_NAMA.get(m, m), value=m, default=m == sekarang_model)
+                discord.SelectOption(label=m, value=m, default=m == sekarang_model)
                 for m in core.MODEL_TERSEDIA
             ],
         )
@@ -919,7 +913,7 @@ class Reina(discord.Client):
         @self.tree.command(name="model", description="Pilih model otak Reina untuk satu server")
         @app_commands.describe(pilihan="Model yang dipakai Reina waktu balas siapa pun di server ini")
         @app_commands.choices(pilihan=[
-            app_commands.Choice(name=MODEL_NAMA.get(m, m), value=m)
+            app_commands.Choice(name=m, value=m)
             for m in core.MODEL_TERSEDIA
         ])
         async def model(inter: discord.Interaction, pilihan: app_commands.Choice[str]):
@@ -929,10 +923,15 @@ class Reina(discord.Client):
                 return
             core.set_pilihan_model(self.con, kunci, pilihan.value)
             await inter.response.send_message(
-                f"oke, mulai sekarang otak aku pakai **{MODEL_NAMA[pilihan.value]}** "
+                f"oke, mulai sekarang otak aku pakai **{pilihan.value}** "
                 "buat semua balasan di server ini ya.\n"
                 "belum ada yang ganti = tetap GPT-6 Luna. pilihan nempel sampai diganti lagi lewat /model."
             )
+
+        @self.tree.command(name="list-model", description="Daftar semua model AI Hana + status online/offline")
+        async def list_model(inter: discord.Interaction):
+            await inter.response.defer(thinking=True)
+            await self._kirim_list_model(inter)
 
         @self.tree.command(name="setup", description="Atur Hana: kanal & jam sapaan, model, kepribadian, suara")
         @app_commands.guild_only()
@@ -1053,6 +1052,7 @@ class Reina(discord.Client):
                 "`/gambar` — minta gambar\n"
                 "`/kepribadian` — ganti sifat untuk server ini\n"
                 "`/model` — pilih otak AI untuk server ini\n"
+                "`/list-model` — daftar semua model + status online/offline\n"
                 "`/type-voice` — pilih mesin suara\n"
                 "`/stop-voice` — matikan suara\n"
                 "`/join` — masuk ke voice channel kamu\n"
@@ -1451,6 +1451,26 @@ class Reina(discord.Client):
                 os.remove(path)
             except OSError:
                 pass
+
+    async def _kirim_list_model(self, inter):
+        """Daftar semua model gateway + status online/offline. Publik, dilihat semua member."""
+        try:
+            daftar = await asyncio.wait_for(
+                asyncio.to_thread(core.model_gateway_online), timeout=150
+            )
+        except Exception as exc:
+            print(f"[!] list-model gagal: {type(exc).__name__}: {exc}", flush=True)
+            await inter.followup.send(f"gagal cek daftar model: `{type(exc).__name__}: {exc}`")
+            return
+        online = [m for m, ok in daftar if ok]
+        offline = [m for m, ok in daftar if not ok]
+        baris = [
+            f"Hana online di gateway **{core.llm_base()}**  "
+            f"({len(online)} online · {len(offline)} offline)\n"
+        ]
+        for nama, ok in daftar:
+            baris.append(f"{'🟢 online' if ok else '🔴 offline'} — `{nama}`")
+        await inter.followup.send("\n".join(baris)[:1990])
 
     def kunci_gaya(self, sasaran):
         """Kunci penyimpanan kepribadian: satu nilai per server, bukan per member."""

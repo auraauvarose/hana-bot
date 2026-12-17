@@ -18,7 +18,7 @@ ENV_PATH = os.environ.get("AI_BOT_ENV", "/etc/ai-bot.env")
 PERSONA_PATH = os.environ.get("AI_BOT_PERSONA", "/etc/ai-bot/persona.md")
 DB_PATH = os.environ.get("AI_BOT_DB", "/var/lib/ai-bot/reina.db")
 GAYA_DIR = os.environ.get("AI_BOT_GAYA_DIR", "/etc/ai-bot/gaya")
-LLM_URL = "https://router.bynara.id/v1/chat/completions"
+LLM_URL = "https://gateway.hexide.fun/v1/chat/completions"
 
 ENV = {}
 
@@ -162,6 +162,95 @@ def _kirim_chat(base, key, body):
             if exc.code not in (429, 500, 502, 503) or attempt == 2:
                 raise
             time.sleep(2 + 2 * attempt)
+
+
+HEX_BASE_BAWAAN = "https://gateway.hexide.fun/v1"
+
+
+def llm_base():
+    """Base URL router LLM aktif (env LLM_BASE, cadangan hex gateway)."""
+    return (ENV.get("LLM_BASE") or HEX_BASE_BAWAAN).rstrip("/")
+
+
+def llm_key():
+    """Kunci API router LLM aktif (env LLM_API_KEY, lalu HEX_API_KEY)."""
+    return (ENV.get("LLM_API_KEY") or ENV.get("HEX_API_KEY") or "").strip()
+
+
+def _hex_get(path, timeout=20):
+    """GET JSON dari gateway hex; error dilempar ke pemanggil."""
+    kunci = llm_key()
+    req = urllib.request.Request(
+        llm_base() + path,
+        headers={"Authorization": f"Bearer {kunci}", "User-Agent": "Reina/1.0", "Accept": "application/json"},
+    )
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        return json.loads(resp.read().decode())
+
+
+def daftar_model_gateway():
+    """Model yang ditawarkan gateway saat ini -> [id], [] kalau gagal.
+    Root /v1 memuat 'models' (termasuk yang VIP/terkunci); /v1/models hanya yang publik."""
+    try:
+        req = urllib.request.Request(
+            llm_base(),
+            headers={"Authorization": f"Bearer {llm_key()}", "User-Agent": "Reina/1.0"},
+        )
+        with urllib.request.urlopen(req, timeout=20) as resp:
+            data = json.loads(resp.read().decode())
+        ids = list((data or {}).get("models") or [])
+        if ids:
+            return ids
+    except Exception:
+        pass
+    try:
+        data = _hex_get("/models")
+    except Exception as exc:
+        print(f"[!] daftar model gagal: {type(exc).__name__}: {exc}", flush=True)
+        return []
+    ids = [m.get("id") for m in (data or {}).get("data") or [] if m.get("id")]
+    return ids
+
+
+def model_online(model, timeout=60):
+    """Cek satu model benar-benar menjawab: True/False. Model gambar dicek lewat
+    /images/generations dengan prompt kosong -> 400 validasi = gateway hidup."""
+    if "image" in (model or ""):
+        body = json.dumps({"model": model, "prompt": "", "n": 1}).encode()
+        url = llm_base() + "/images/generations"
+    else:
+        body = json.dumps({
+            "model": model,
+            "messages": [{"role": "user", "content": "hi"}],
+            "max_tokens": 2,
+        }).encode()
+        url = llm_base() + "/chat/completions"
+    req = urllib.request.Request(
+        url, data=body, method="POST",
+        headers={
+            "Content-Type": "application/json",
+            "Authorization": f"Bearer {llm_key()}",
+            "User-Agent": "Reina/1.0",
+        },
+    )
+    for attempt in range(3):
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                if "image" in (model or ""):
+                    return resp.status == 200
+                data = json.loads(resp.read().decode())
+                return bool((data or {}).get("choices"))
+        except urllib.error.HTTPError as exc:
+            if exc.code == 429 and attempt < 2:
+                time.sleep(3)
+                continue
+            if exc.code == 429:
+                # kena rate limit setelah retry = model hidup tapi sedang padat
+                return True
+            return exc.code == 400 and "image" in (model or "") and b"invalid_prompt" in exc.read()
+        except Exception:
+            return False
+    return False
 
 
 def cari_web(kueri, batas=None):
@@ -427,8 +516,8 @@ def ask_llm(turns, nama_tampilan, model=None, key=None, persona=None, gambar=Non
     """turns: [{'role': 'user'|'model', 'text': str}] + gambar: [data-URL/URL] -> teks balasan ("" kalau kosong)."""
     cadangan = ENV.get("LLM_MODEL", "gpt-6-luna")
     model = model or cadangan
-    key = key or ENV["LLM_API_KEY"]
-    base = ENV.get("LLM_BASE", "https://router.bynara.id/v1").rstrip("/")
+    key = key or llm_key()
+    base = llm_base()
     persona = persona or load_persona()
     sistem = f"{persona}\n\nLawan bicaramu sekarang: {nama_tampilan} (nama Discord mereka)."
     if sumber:
@@ -458,7 +547,7 @@ def ask_llm(turns, nama_tampilan, model=None, key=None, persona=None, gambar=Non
     try:
         data = _kirim_chat(base, key, body)
     except urllib.error.HTTPError as exc:
-        if exc.code != 400 or model == cadangan:
+        if exc.code not in (400, 403) or model == cadangan:
             raise
         print(f"[!] model {model} ditolak router, pakai cadangan {cadangan}", flush=True)
         body["model"] = cadangan
@@ -582,12 +671,69 @@ def get_pilihan_gaya(con, user_id):
     baris = con.execute("SELECT gaya FROM pilihan_gaya WHERE user_id=?", (str(user_id),)).fetchone()
     return baris[0] if baris else None
 
+# Model chat yang bisa dipilih lewat /model (tanpa model gambar; batas Discord 25).
 MODEL_TERSEDIA = (
     "gpt-6-luna",
-    "qwen4-35b-abliterated",
-    "muse-spark-1.3-contributor",
-    "deepseek-v4.1-flash-eco",
+    "gpt-6.3-astra",
+    "gpt-6.2-sol",
+    "gpt-6.2-astra",
+    "gpt-6-astra",
+    "gpt-6.1-sol",
+    "gpt-6-sol",
+    "gpt-5.6-sol",
+    "gpt-5.6-luna",
+    "gemini-4-neon",
+    "gemini-4-hydrogen",
+    "gemini-3.8-flash",
+    "claude-opus-5-5",
+    "claude-sonnet-5-5",
+    "claude-haiku-5-5",
+    "claude-fable-5-2",
+    "claude-opus-5-5-cli",
+    "claude-sonnet-5-5-cli",
+    "claude-haiku-5-5-cli",
+    "deepseek-v4.1-flash-1214",
 )
+
+# Model yang benar-benar ada di gateway hex (dipakai /list-model).
+MODEL_GATEWAY = (
+    "gpt-6.3-astra",
+    "gpt-6.2-sol",
+    "gpt-6.2-astra",
+    "gpt-6-astra",
+    "gpt-6.1-sol",
+    "gpt-6-sol",
+    "gpt-6-luna",
+    "gpt-5.6-sol",
+    "gpt-5.6-luna",
+    "gemini-4-neon",
+    "gemini-4-hydrogen",
+    "gemini-3.8-flash",
+    "claude-opus-5-5",
+    "claude-sonnet-5-5",
+    "claude-haiku-5-5",
+    "claude-fable-5-2",
+    "claude-opus-5-5-cli",
+    "claude-sonnet-5-5-cli",
+    "claude-haiku-5-5-cli",
+    "gpt-image-2.6-flare",
+    "gpt-image-2.6-sunburst",
+    "gpt-image-2.5-flare",
+    "gpt-image-2.5-sunburst",
+    "gpt-image-2",
+    "deepseek-v4.1-flash-1214",
+)
+
+
+def model_gateway_online():
+    """Daftar [(id, bool online)] untuk semua model gateway, dicek paralel
+    (maks 4 sekaligus supaya tidak kena 'Too many concurrent requests')."""
+    import concurrent.futures as _cfw
+
+    ids = daftar_model_gateway() or list(MODEL_GATEWAY)
+    with _cfw.ThreadPoolExecutor(max_workers=3) as ex:
+        hasil = list(ex.map(model_online, ids))
+    return list(zip(ids, hasil))
 
 def pilihan_model_init(con):
     con.execute(
