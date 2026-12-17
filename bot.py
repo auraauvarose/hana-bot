@@ -1109,10 +1109,12 @@ class Reina(discord.Client):
         if not self.guild_synced and self.guilds:
             for guild in self.guilds:
                 try:
-                    self.tree.copy_global_to(guild=guild)
+                    # Cukup command global. Salinan guild bikin menu slash dobel di Discord,
+                    # jadi daftar guild dikosongkan lalu sync(empty).
+                    self.tree.clear_commands(guild=guild)
                     hasil = await self.tree.sync(guild=guild)
                     print(
-                        f"[+] slash command guild tersinkron: {guild.name} ({guild.id}) "
+                        f"[+] slash command guild dibersihkan (pakai global): {guild.name} ({guild.id}) "
                         f"-> {[c.name for c in hasil]}",
                         flush=True,
                     )
