@@ -1466,10 +1466,7 @@ class Reina(discord.Client):
             return
         online = [m for m, ok in daftar if ok]
         offline = [m for m, ok in daftar if not ok]
-        baris = [
-            f"Hana online di gateway **{core.llm_base()}**  "
-            f"({len(online)} online · {len(offline)} offline)\n"
-        ]
+        baris = [f"**Model AI Hana** — {len(online)} online · {len(offline)} offline\n"]
         for nama, ok in daftar:
             baris.append(f"{'🟢 online' if ok else '🔴 offline'} — `{nama}`")
         await inter.followup.send("\n".join(baris)[:1990])
