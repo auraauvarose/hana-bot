@@ -968,7 +968,7 @@ class Reina(discord.Client):
             await inter.response.send_message(
                 f"oke, mulai sekarang otak aku pakai **{pilihan.value}** "
                 "buat semua balasan di server ini ya.\n"
-                "belum ada yang ganti = tetap GPT-6 Luna. pilihan nempel sampai diganti lagi lewat /model."
+                "pilihan nempel sampai diganti lagi lewat /model."
             )
 
         @self.tree.command(name="list-model", description="Daftar semua model AI Hana + status online/offline")
