@@ -766,12 +766,9 @@ def _info_lagu(kueri, preview="", judul=""):
             judul = _judul_youtube(q) or judul
             kandidat = [(vid, judul, 0)]
         else:
-            kandidat = _cari_video_ids(q)
-        if not kandidat:
-            raise ValueError(f"tidak ada hasil untuk: {q[:80]}")
-
+            kandidat = []
         # Cadangan SoundCloud: cari pakai judul lagu (URL YouTube tidak berguna
-        # buat scsearch). Jalankan paralel dengan YouTube karena di VPS YouTube
+        # buat scsearch). Jalankan paralel sejak awal karena di VPS YouTube
         # sering kena bot-check dan rantai 5 kandidat butuh ~80 detik.
         cari = judul if judul and not re.match(r"https?://", judul, re.I) else q
         cari = re.sub(
@@ -786,19 +783,14 @@ def _info_lagu(kueri, preview="", judul=""):
             eks = ThreadPoolExecutor(max_workers=1)
             tugas_sc = eks.submit(_ekstrak_soundcloud, cari)
         try:
+            if not kandidat:
+                kandidat = _cari_video_ids(q)
+            if not kandidat:
+                raise ValueError(f"tidak ada hasil untuk: {q[:80]}")
             # Coba beberapa hasil YouTube. Hasil #1 sering tidak tersedia/DRM;
-            # ytsp dulu karena paling cepat, baru cosmicx, lalu yt-dlp langsung.
+            # yt-dlp dulu (paling cepat gagal), lalu SoundCloud yang sudah jalan
+            # paralel, baru ytsp/cosmicx sebagai cadangan.
             for i, (vid, judul, durasi) in enumerate(kandidat):
-                try:
-                    return _ekstrak_ytsp(vid, judul, durasi)
-                except Exception as exc:
-                    galat = exc
-                    print(f"[!] ytsp {vid} gagal: {type(exc).__name__}: {exc}", flush=True)
-                try:
-                    return _cosmicx(vid, judul, durasi)
-                except Exception as exc:
-                    galat = exc
-                    print(f"[!] cosmicx {vid} gagal: {type(exc).__name__}: {exc}", flush=True)
                 try:
                     return _ekstrak_audio(f"https://www.youtube.com/watch?v={vid}")
                 except Exception as exc:
@@ -810,6 +802,16 @@ def _info_lagu(kueri, preview="", judul=""):
                     except Exception as exc:
                         galat = exc
                         tugas_sc = None
+                try:
+                    return _ekstrak_ytsp(vid, judul, durasi)
+                except Exception as exc:
+                    galat = exc
+                    print(f"[!] ytsp {vid} gagal: {type(exc).__name__}: {exc}", flush=True)
+                try:
+                    return _cosmicx(vid, judul, durasi)
+                except Exception as exc:
+                    galat = exc
+                    print(f"[!] cosmicx {vid} gagal: {type(exc).__name__}: {exc}", flush=True)
         finally:
             if eks is not None:
                 eks.shutdown(wait=False, cancel_futures=True)
