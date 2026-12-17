@@ -7,6 +7,7 @@ import asyncio
 import base64
 import io
 import datetime as dt
+from concurrent.futures import ThreadPoolExecutor
 import logging
 import os
 import random
@@ -769,27 +770,9 @@ def _info_lagu(kueri, preview="", judul=""):
         if not kandidat:
             raise ValueError(f"tidak ada hasil untuk: {q[:80]}")
 
-        # Coba beberapa hasil YouTube. Hasil #1 sering tidak tersedia/DRM;
-        # ytsp dulu karena paling cepat, baru cosmicx, lalu yt-dlp langsung.
-        for vid, judul, durasi in kandidat:
-            try:
-                return _ekstrak_ytsp(vid, judul, durasi)
-            except Exception as exc:
-                galat = exc
-                print(f"[!] ytsp {vid} gagal: {type(exc).__name__}: {exc}", flush=True)
-            try:
-                return _cosmicx(vid, judul, durasi)
-            except Exception as exc:
-                galat = exc
-                print(f"[!] cosmicx {vid} gagal: {type(exc).__name__}: {exc}", flush=True)
-            try:
-                return _ekstrak_audio(f"https://www.youtube.com/watch?v={vid}")
-            except Exception as exc:
-                galat = exc
-                print(f"[!] yt-dlp {vid} gagal: {type(exc).__name__}: {exc}", flush=True)
-
         # Cadangan SoundCloud: cari pakai judul lagu (URL YouTube tidak berguna
-        # buat scsearch). Video "Topic"/DRM yang ditolak YouTube sering ada di sini.
+        # buat scsearch). Jalankan paralel dengan YouTube karena di VPS YouTube
+        # sering kena bot-check dan rantai 5 kandidat butuh ~80 detik.
         cari = judul if judul and not re.match(r"https?://", judul, re.I) else q
         cari = re.sub(
             r"[\(\[]([^\)\]]*(?:official|video|audio|lyric|mv|hd)[^\)\]]*)[\)\]]",
@@ -797,11 +780,39 @@ def _info_lagu(kueri, preview="", judul=""):
             cari,
             flags=re.I,
         ).strip()
+        eks = None
+        tugas_sc = None
         if cari and not re.match(r"https?://", cari, re.I):
-            try:
-                return _ekstrak_soundcloud(cari)
-            except Exception as exc:
-                galat = exc
+            eks = ThreadPoolExecutor(max_workers=1)
+            tugas_sc = eks.submit(_ekstrak_soundcloud, cari)
+        try:
+            # Coba beberapa hasil YouTube. Hasil #1 sering tidak tersedia/DRM;
+            # ytsp dulu karena paling cepat, baru cosmicx, lalu yt-dlp langsung.
+            for i, (vid, judul, durasi) in enumerate(kandidat):
+                try:
+                    return _ekstrak_ytsp(vid, judul, durasi)
+                except Exception as exc:
+                    galat = exc
+                    print(f"[!] ytsp {vid} gagal: {type(exc).__name__}: {exc}", flush=True)
+                try:
+                    return _cosmicx(vid, judul, durasi)
+                except Exception as exc:
+                    galat = exc
+                    print(f"[!] cosmicx {vid} gagal: {type(exc).__name__}: {exc}", flush=True)
+                try:
+                    return _ekstrak_audio(f"https://www.youtube.com/watch?v={vid}")
+                except Exception as exc:
+                    galat = exc
+                    print(f"[!] yt-dlp {vid} gagal: {type(exc).__name__}: {exc}", flush=True)
+                if i == 0 and tugas_sc is not None:
+                    try:
+                        return tugas_sc.result(timeout=20)
+                    except Exception as exc:
+                        galat = exc
+                        tugas_sc = None
+        finally:
+            if eks is not None:
+                eks.shutdown(wait=False, cancel_futures=True)
     if preview:
         return {
             "judul": (judul or q) + " (30 dtk)",
@@ -1048,6 +1059,7 @@ class Reina(discord.Client):
                 # Playlist jangan diputar urut nomor; acak sejak masuk antrean.
                 random.shuffle(items)
             data["antrian"].extend(items)
+            self._siapkan_berikutnya(data)
             if len(items) > 1:
                 await kirim_hapus(
                     inter, None, embed=_kartu_lagu(items[0], f"Antre playlist (acak) · {len(items)} lagu")
@@ -1587,6 +1599,15 @@ class Reina(discord.Client):
                 print(f"[!] spotify oembed gagal: {type(exc).__name__}: {exc}", flush=True)
         return [await asyncio.to_thread(_info_lagu, kueri)]
 
+    def _siapkan_berikutnya(self, data):
+        """Resolve lagu 'belum' berikutnya di latar belakang biar ganti lagu tanpa jeda."""
+        for it in data["antrian"]:
+            if it.get("belum") and it.get("_siap") is None:
+                it["_siap"] = asyncio.create_task(
+                    asyncio.to_thread(_info_lagu, it["kueri"], it.get("preview", ""), it.get("judul", ""))
+                )
+                break
+
     async def _putar_antrian(self, guild):
         data = self.musik.get(guild.id)
         if not data:
@@ -1601,7 +1622,11 @@ class Reina(discord.Client):
                 oleh = item.get("oleh")
                 if item.get("belum"):
                     try:
-                        item = await asyncio.to_thread(_info_lagu, item["kueri"], item.get("preview", ""), item.get("judul", ""))
+                        tugas = item.pop("_siap", None)
+                        if tugas is not None:
+                            item = await tugas
+                        else:
+                            item = await asyncio.to_thread(_info_lagu, item["kueri"], item.get("preview", ""), item.get("judul", ""))
                         item["oleh"] = oleh
                     except Exception as exc:
                         if kanal:
@@ -1620,10 +1645,13 @@ class Reina(discord.Client):
                     except Exception:
                         pass
                 kesalahan = {}
+                selesai = asyncio.Event()
+                loop = asyncio.get_running_loop()
 
-                def setelah(err, _k=kesalahan):
+                def setelah(err):
                     if err:
-                        _k["err"] = err
+                        kesalahan["err"] = err
+                    loop.call_soon_threadsafe(selesai.set)
 
                 try:
                     if item["url"].startswith("/") and item["url"].endswith((".webm", ".opus", ".ogg")):
@@ -1641,8 +1669,12 @@ class Reina(discord.Client):
                         except Exception:
                             pass
                     continue
-                while vc.is_playing() and not data["stop"]:
-                    await asyncio.sleep(1)
+                self._siapkan_berikutnya(data)
+                while not selesai.is_set() and not data["stop"]:
+                    try:
+                        await asyncio.wait_for(selesai.wait(), timeout=1)
+                    except asyncio.TimeoutError:
+                        pass
                 _hapus_lokal(item)
                 if data["stop"]:
                     break
