@@ -1199,7 +1199,7 @@ class Reina(discord.Client):
         sig = "|".join(
             f"{c.name}:" + ",".join(
                 f"{o.name}=" + "/".join(str(ch.value) for ch in (getattr(o, "choices", None) or []))
-                for o in (getattr(c, "options", None) or [])
+                for o in (getattr(c, "parameters", None) or getattr(c, "options", None) or [])
             )
             for c in self.tree.get_commands()
         )
