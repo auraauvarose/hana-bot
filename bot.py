@@ -556,6 +556,14 @@ SUARA_NAMA = {
     "google-pro": "Google Pro (4 API bergiliran)",
     "elevenlabs": "ElevenLabs (3 API bergiliran)",
 }
+SUMBER_MUSIK = [
+    ("auto", "Otomatis (YouTube dulu, lalu cadangan lain)"),
+    ("youtube", "YouTube (yt-dlp)"),
+    ("ytsp", "YouTube (ytsp)"),
+    ("cosmicx", "YouTube (cosmicx)"),
+    ("soundcloud", "SoundCloud"),
+    ("spotify", "Spotify (preview 30 dtk)"),
+]
 
 
 def kunci_guild(guild_id):
@@ -738,8 +746,8 @@ class MenuSetup(discord.ui.View):
         )
 
 
-def _info_lagu(kueri, preview="", judul=""):
-    """Cari stream audio; YouTube dulu, SoundCloud, lalu preview Spotify."""
+def _info_lagu(kueri, preview="", judul="", mode="auto"):
+    """Cari stream audio; mode: auto/youtube/ytsp/cosmicx/soundcloud/spotify."""
     q = kueri.strip()
     vid = ""
     galat = None
@@ -754,6 +762,18 @@ def _info_lagu(kueri, preview="", judul=""):
             "sumber": "URL langsung",
             "thumb": "",
         }
+    if mode == "spotify":
+        if preview:
+            return {
+                "judul": (judul or q) + " (30 dtk)",
+                "url": preview,
+                "web": "",
+                "durasi": 30,
+                "headers": {},
+                "sumber": "Spotify (preview 30 dtk)",
+                "thumb": "",
+            }
+        raise ValueError("Spotify preview cuma untuk playlist/album Spotify; pakai mode Otomatis buat lagu lain")
 
     if re.match(r"https?://", q, re.I) and not re.search(r"(youtube\.com|youtu\.be)/", q, re.I):
         try:
@@ -761,6 +781,15 @@ def _info_lagu(kueri, preview="", judul=""):
         except Exception as exc:
             galat = exc
     else:
+        if mode == "soundcloud":
+            cari = _judul_youtube(q) if re.match(r"https?://", q, re.I) else q
+            cari = re.sub(
+                r"[\(\[]([^\)\]]*(?:official|video|audio|lyric|mv|hd)[^\)\]]*)[\)\]]",
+                " ",
+                cari,
+                flags=re.I,
+            ).strip()
+            return _ekstrak_soundcloud(cari or q)
         vid = _id_youtube(q)
         if vid:
             judul = _judul_youtube(q) or judul
@@ -779,7 +808,7 @@ def _info_lagu(kueri, preview="", judul=""):
         ).strip()
         eks = None
         tugas_sc = None
-        if cari and not re.match(r"https?://", cari, re.I):
+        if mode == "auto" and cari and not re.match(r"https?://", cari, re.I):
             eks = ThreadPoolExecutor(max_workers=1)
             tugas_sc = eks.submit(_ekstrak_soundcloud, cari)
         try:
@@ -791,32 +820,35 @@ def _info_lagu(kueri, preview="", judul=""):
             # yt-dlp dulu (paling cepat gagal), lalu SoundCloud yang sudah jalan
             # paralel, baru ytsp/cosmicx sebagai cadangan.
             for i, (vid, judul, durasi) in enumerate(kandidat):
-                try:
-                    return _ekstrak_audio(f"https://www.youtube.com/watch?v={vid}")
-                except Exception as exc:
-                    galat = exc
-                    print(f"[!] yt-dlp {vid} gagal: {type(exc).__name__}: {exc}", flush=True)
-                if i == 0 and tugas_sc is not None:
+                if mode in ("auto", "youtube"):
+                    try:
+                        return _ekstrak_audio(f"https://www.youtube.com/watch?v={vid}")
+                    except Exception as exc:
+                        galat = exc
+                        print(f"[!] yt-dlp {vid} gagal: {type(exc).__name__}: {exc}", flush=True)
+                if mode == "auto" and i == 0 and tugas_sc is not None:
                     try:
                         return tugas_sc.result(timeout=20)
                     except Exception as exc:
                         galat = exc
                         print(f"[!] {type(exc).__name__}: {exc}", flush=True)
                         tugas_sc = None
-                try:
-                    return _ekstrak_ytsp(vid, judul, durasi)
-                except Exception as exc:
-                    galat = exc
-                    print(f"[!] ytsp {vid} gagal: {type(exc).__name__}: {exc}", flush=True)
-                try:
-                    return _cosmicx(vid, judul, durasi)
-                except Exception as exc:
-                    galat = exc
-                    print(f"[!] cosmicx {vid} gagal: {type(exc).__name__}: {exc}", flush=True)
+                if mode in ("auto", "ytsp"):
+                    try:
+                        return _ekstrak_ytsp(vid, judul, durasi)
+                    except Exception as exc:
+                        galat = exc
+                        print(f"[!] ytsp {vid} gagal: {type(exc).__name__}: {exc}", flush=True)
+                if mode in ("auto", "cosmicx"):
+                    try:
+                        return _cosmicx(vid, judul, durasi)
+                    except Exception as exc:
+                        galat = exc
+                        print(f"[!] cosmicx {vid} gagal: {type(exc).__name__}: {exc}", flush=True)
         finally:
             if eks is not None:
                 eks.shutdown(wait=False, cancel_futures=True)
-    if preview:
+    if mode == "auto" and preview:
         return {
             "judul": (judul or q) + " (30 dtk)",
             "url": preview,
@@ -1031,6 +1063,19 @@ class Reina(discord.Client):
                 return
             await kirim_hapus(inter, f"masuk ke {channel.mention} ya. pakai `/play` buat musik.")
 
+        @self.tree.command(name="sumber-music", description="Pilih sumber musik untuk /play di server ini")
+        @app_commands.describe(pilihan="Sumber yang dipakai Hana waktu mencari lagu")
+        @app_commands.choices(pilihan=[
+            app_commands.Choice(name=label, value=val) for val, label in SUMBER_MUSIK
+        ])
+        @app_commands.guild_only()
+        async def sumber_music(inter: discord.Interaction, pilihan: app_commands.Choice[str]):
+            core.set_pengaturan(self.con, f"{kunci_guild(inter.guild.id)}:sumber_music", pilihan.value)
+            await inter.response.send_message(
+                f"oke, mulai sekarang musik di server ini pakai sumber **{pilihan.name}**.\n"
+                "pilihan nempel sampai diganti lagi lewat /sumber-music."
+            )
+
         @self.tree.command(name="play", description="Putar musik/playlist: judul, link YouTube/Spotify/SoundCloud")
         @app_commands.describe(sumber="Judul lagu atau link")
         @app_commands.guild_only()
@@ -1048,7 +1093,9 @@ class Reina(discord.Client):
             data["kanal"] = inter.channel
             data["stop"] = False
             try:
-                items = await asyncio.wait_for(self._cari_lagu(sumber), timeout=90)
+                items = await asyncio.wait_for(
+                    self._cari_lagu(sumber, self.sumber_musik(inter.guild.id)), timeout=90
+                )
             except Exception as exc:
                 await inter.followup.send(f"gagal cari lagu: `{type(exc).__name__}: {exc}`", ephemeral=True)
                 return
@@ -1136,6 +1183,7 @@ class Reina(discord.Client):
                 "`/stop-voice` — matikan suara\n"
                 "`/join` — masuk ke voice channel kamu\n"
                 "`/play` — putar musik/playlist (YouTube, Spotify, SoundCloud)\n"
+                "`/sumber-music` — pilih sumber musik untuk /play (otomatis atau manual)\n"
                 "`/acak` — acak urutan antrean musik\n"
                 "`/skip` — lewati lagu\n"
                 "`/stop` — hentikan musik\n"
@@ -1582,10 +1630,16 @@ class Reina(discord.Client):
         self.kanal_voice[inter.guild.id] = channel
         return vc, channel
 
-    async def _cari_lagu(self, kueri):
+    def sumber_musik(self, guild_id):
+        pilihan = core.get_pengaturan(self.con, f"{kunci_guild(guild_id)}:sumber_music", "auto")
+        return pilihan if pilihan in dict(SUMBER_MUSIK) else "auto"
+
+    async def _cari_lagu(self, kueri, mode="auto"):
         """Kembalikan list lagu; URL playlist diurai dulu."""
         daftar = await asyncio.to_thread(_daftar_playlist, kueri)
         if daftar:
+            for it in daftar:
+                it["_mode"] = mode
             return daftar
         if "open.spotify.com/" in kueri:
             try:
@@ -1600,14 +1654,17 @@ class Reina(discord.Client):
                                 kueri = f"{judul} {artis}".strip()
             except Exception as exc:
                 print(f"[!] spotify oembed gagal: {type(exc).__name__}: {exc}", flush=True)
-        return [await asyncio.to_thread(_info_lagu, kueri)]
+        return [await asyncio.to_thread(_info_lagu, kueri, "", "", mode)]
 
     def _siapkan_berikutnya(self, data):
         """Resolve lagu 'belum' berikutnya di latar belakang biar ganti lagu tanpa jeda."""
         for it in data["antrian"]:
             if it.get("belum") and it.get("_siap") is None:
                 it["_siap"] = asyncio.create_task(
-                    asyncio.to_thread(_info_lagu, it["kueri"], it.get("preview", ""), it.get("judul", ""))
+                    asyncio.to_thread(
+                        _info_lagu, it["kueri"], it.get("preview", ""), it.get("judul", ""),
+                        it.get("_mode", "auto"),
+                    )
                 )
                 break
 
@@ -1629,7 +1686,10 @@ class Reina(discord.Client):
                         if tugas is not None:
                             item = await tugas
                         else:
-                            item = await asyncio.to_thread(_info_lagu, item["kueri"], item.get("preview", ""), item.get("judul", ""))
+                            item = await asyncio.to_thread(
+                                _info_lagu, item["kueri"], item.get("preview", ""),
+                                item.get("judul", ""), item.get("_mode", "auto"),
+                            )
                         item["oleh"] = oleh
                     except Exception as exc:
                         if kanal:
