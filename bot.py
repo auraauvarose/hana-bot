@@ -746,6 +746,52 @@ class MenuSetup(discord.ui.View):
         )
 
 
+_ACAK_KUERI = [
+    "lagu populer indonesia",
+    "lagu pop indonesia 2000an",
+    "lagu barat populer",
+    "lagu dangdut lawas",
+    "dangdut koplo populer",
+    "lagu galau indonesia",
+    "lagu akustik santai",
+    "lofi chill beats",
+    "musik tahun 90an populer",
+    "lagu indonesia viral",
+    "top hits 2024",
+    "lagu anime opening populer",
+    "musik jazz santai",
+    "rock klasik populer",
+    "lagu kpop populer",
+    "musik relaksasi piano",
+]
+
+
+def _lagu_acak(diputar):
+    """Pilih satu lagu acak dari hasil pencarian YouTube; None kalau gagal."""
+    for _ in range(3):
+        kueri = random.choice(_ACAK_KUERI)
+        try:
+            kandidat = _cari_video_ids(kueri, 15)
+        except Exception as exc:
+            print(f"[!] acak '{kueri}' gagal: {type(exc).__name__}: {exc}", flush=True)
+            continue
+        random.shuffle(kandidat)
+        for vid, judul, durasi in kandidat:
+            if vid in diputar or not (30 <= (durasi or 0) <= 900):
+                continue
+            diputar.add(vid)
+            return {
+                "judul": judul,
+                "kueri": f"https://www.youtube.com/watch?v={vid}",
+                "web": f"https://www.youtube.com/watch?v={vid}",
+                "durasi": durasi,
+                "belum": True,
+                "_mode": "auto",
+                "oleh": "otomatis",
+            }
+    return None
+
+
 def _info_lagu(kueri, preview="", judul="", mode="auto"):
     """Cari stream audio; mode: auto/youtube/ytsp/cosmicx/soundcloud/spotify."""
     q = kueri.strip()
@@ -1077,7 +1123,7 @@ class Reina(discord.Client):
             )
 
         @self.tree.command(name="play", description="Putar musik/playlist: judul, link YouTube/Spotify/SoundCloud")
-        @app_commands.describe(sumber="Judul lagu atau link")
+        @app_commands.describe(sumber="Judul lagu atau link (ketik 'otomatis' buat radio acak jalan terus)")
         @app_commands.guild_only()
         async def play_cmd(inter: discord.Interaction, sumber: str):
             await inter.response.defer(thinking=True)
@@ -1088,10 +1134,20 @@ class Reina(discord.Client):
                 return
             data = self.musik.setdefault(
                 inter.guild.id,
-                {"antrian": [], "tugas": None, "kanal": inter.channel, "sekarang": None, "stop": False},
+                {"antrian": [], "tugas": None, "kanal": inter.channel, "sekarang": None,
+                 "stop": False, "otomatis": False},
             )
             data["kanal"] = inter.channel
             data["stop"] = False
+            if sumber.strip().lower() in ("otomatis", "auto"):
+                data["otomatis"] = True
+                if data.get("tugas") is None or data["tugas"].done():
+                    data["tugas"] = asyncio.create_task(self._putar_antrian(inter.guild))
+                await kirim_hapus(
+                    inter, "mode **otomatis** nyala — lagu acak diputar terus sampai `/stop`."
+                )
+                return
+            data["otomatis"] = False
             try:
                 items = await asyncio.wait_for(
                     self._cari_lagu(sumber, self.sumber_musik(inter.guild.id)), timeout=90
@@ -1182,7 +1238,7 @@ class Reina(discord.Client):
                 "`/type-voice` — pilih mesin suara\n"
                 "`/stop-voice` — matikan suara\n"
                 "`/join` — masuk ke voice channel kamu\n"
-                "`/play` — putar musik/playlist (YouTube, Spotify, SoundCloud)\n"
+                "`/play` — putar musik/playlist; isi `otomatis` buat radio acak jalan terus\n"
                 "`/sumber-music` — pilih sumber musik untuk /play (otomatis atau manual)\n"
                 "`/acak` — acak urutan antrean musik\n"
                 "`/skip` — lewati lagu\n"
@@ -1673,10 +1729,17 @@ class Reina(discord.Client):
         if not data:
             return
         try:
-            while data["antrian"] and not data["stop"]:
+            gagal_otomatis = 0
+            while (data["antrian"] or data.get("otomatis")) and not data["stop"]:
                 vc = guild.voice_client
                 if vc is None or not vc.is_connected():
                     break
+                if not data["antrian"]:
+                    diputar = data.setdefault("diputar", set())
+                    berikut = await asyncio.to_thread(_lagu_acak, diputar)
+                    if not berikut:
+                        break
+                    data["antrian"].append(berikut)
                 item = data["antrian"].pop(0)
                 kanal = data.get("kanal")
                 oleh = item.get("oleh")
@@ -1692,6 +1755,10 @@ class Reina(discord.Client):
                             )
                         item["oleh"] = oleh
                     except Exception as exc:
+                        if oleh == "otomatis":
+                            gagal_otomatis += 1
+                            if gagal_otomatis >= 3:
+                                break
                         if kanal:
                             try:
                                 alasan = " ".join(str(exc).split())[:160]
@@ -1702,6 +1769,7 @@ class Reina(discord.Client):
                 data["sekarang"] = item
                 data["lagu_aktif"] = item
                 data["coba"] = 0
+                gagal_otomatis = 0
                 if kanal:
                     try:
                         await kanal.send(embed=_kartu_lagu(item), view=TombolMusik(), delete_after=HAPUS_PESAN or None)
@@ -1752,6 +1820,7 @@ class Reina(discord.Client):
             data["lagu_aktif"] = None
             data["tugas"] = None
             data["stop"] = False
+            data["otomatis"] = False
 
     async def jawab(self, channel, user_id, nama, teks, inter=None, gambar=None):
         # Lewat /tanya: kirim sebagai followup supaya "Reina is thinking..." selesai.
