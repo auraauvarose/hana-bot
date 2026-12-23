@@ -33,6 +33,8 @@ def test_prompt_video_gate():
     assert core.prompt_video("tolong bikin video: hujan di kota") == "hujan di kota"
     assert core.prompt_video("gapapa kok") is None
     assert core.prompt_video("buat video ini") is None
+    assert core.prompt_video("make a video of a happy cat") == "a happy cat"
+    assert core.prompt_video("generate a video: rainy city") == "rainy city"
 
 
 def test_buat_video():

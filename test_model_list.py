@@ -12,7 +12,7 @@ bot = open("bot.py", encoding="utf-8").read()
 assert 'name="list-model"' in bot, "command /list-model belum terdaftar"
 assert 'name="model-image"' in bot, "command /model-image belum terdaftar"
 assert core.MODEL_GAMBAR_TERSEDIA == ("gpt-image-2.6-flare", "gpt-image-2.6-sunburst")
-assert "Model sekarang" in bot, "pilihan Model sekarang belum ada"
+assert "Current model" in bot, "pilihan Current model belum ada"
 assert "_kirim_list_model" in bot and "not in (400, 403)" in open("reina_core.py", encoding="utf-8").read()
 
 import base64, json

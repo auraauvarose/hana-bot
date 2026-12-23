@@ -29,9 +29,9 @@ MUTE_PATH = "/var/lib/ai-bot/tts_mute"
 EMOJI = ["🩷", "💞", "🥺", "😤", "💌", "🌸"]
 GAYA_NAMA = {"tsundere": "Tsundere", "yandere": "Yandere", "deredere": "Deredere"}
 GAYA_KETERANGAN = {
-    "tsundere": "jutek dan gengsian di luar, tapi sebenarnya perhatian dan peduli. kalau dipuji jadi salah tingkah.",
-    "yandere": "manis dan penuh perhatian, tapi posesif dan gampang cemburu. dramatis ala anime.",
-    "deredere": "ceria, hangat, polos, dan terang-terangan menyayangi. gampang senang, gampang terharu.",
+    "tsundere": "prickly and aloof on the outside, but secretly caring. flusters when praised.",
+    "yandere": "sweet and attentive, but possessive and quick to get jealous. anime-style dramatic.",
+    "deredere": "cheerful, warm, innocent, and openly affectionate. easily happy, easily moved.",
 }
 
 URL_REPO = "https://github.com/auraauvarose/hana-bot"
@@ -61,25 +61,27 @@ def _opsi_ytdlp(opsi):
         opsi.pop("extractor_args", None)
     return opsi
 DESKRIPSI_DASAR = (
-    "Hana — bot AI Discord untuk ngobrol, menjawab pertanyaan, mencari info di internet, "
-    "membaca gambar, membuat dan mengedit dokumen, serta membalas dengan suara. "
-    "Kepribadian dan model AI bisa diganti lewat /kepribadian dan /model. "
-    "Semua pengaturan (kanal & jam sapaan, model, kepribadian, suara) ada di /setup. "
-    "Ketik /help untuk daftar perintah. Dibuat oleh @aquaaqw"
+    "Hana — a Discord AI bot for chatting, answering questions, searching the internet, "
+    "reading images, creating and editing documents, and replying with voice. "
+    "Personality and AI model can be changed with /personality and /model. "
+    "All settings (greeting channel & times, model, personality, voice) live in /setup. "
+    "Type /help for the command list. Made by @aquaaqw"
 )
 
 WEB_BOT = "https://hana.auraauvarose.my.id/"
 WEB_BASE = WEB_BOT.rstrip("/")
 VOICE_REGION = "singapore"
 INFO_BOT = (
-    "\n\nFakta tentang dirimu: namamu Hana, bot AI Discord buatan @aquaaqw. "
-    f"Website resmi: {WEB_BOT}"
+    "\n\nFacts about you: your name is Hana, a Discord AI bot made by @aquaaqw. "
+    f"Official website: {WEB_BOT}"
 )
 TOPIK_BOT = re.compile(
     r"\b(bot|hana|ai)(?:nya)?\b"
     r"|pen(?:ci|ti|i)pta|pembuat|creator|developer|dibuat (?:oleh|sama)|yang bikin|yang buat"
     r"|\b(web(?:site)?|situs|domain|repo|github|logo?)(?:nya)?\b"
-    r"|siapa (kamu|ai|hana|bot)|kamu siapa",
+    r"|siapa (kamu|ai|hana|bot)|kamu siapa"
+    r"|who (?:are|is) (?:you|hana|the bot)|who (?:made|built|created) (?:you|hana|this)"
+    r"|made by|built by|created by|your (?:name|creator|developer|website)",
     re.I,
 )
 
@@ -99,9 +101,9 @@ def baca_versi():
 VERSI = baca_versi()
 
 
-HARI = ["Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu", "Minggu"]
-BULAN = ["Januari", "Februari", "Maret", "April", "Mei", "Juni", "Juli",
-         "Agustus", "September", "Oktober", "November", "Desember"]
+HARI = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
+BULAN = ["January", "February", "March", "April", "May", "June", "July",
+         "August", "September", "October", "November", "December"]
 KAI = re.compile(
     r"[\U0001F000-\U0001FAFF\u2600-\u27BF\uFE0F\u2B00-\u2BFF]"
 )
@@ -121,31 +123,33 @@ def rapikan_sapaan(teks):
 
 def susun_sapaan(label, instruksi, tanggal, sebelumnya=""):
     """Prompt sapaan bebas: tema dipilih model sendiri, bukan daftar tetap."""
+    label_en = "morning" if label == "pagi" else "evening"
     bagian = [
         f"{instruksi}.",
-        f"Hari ini {tanggal}.",
-        f"Pilih sendiri satu sudut untuk sapaan {label} ini: segar, tidak klise, dan tidak selalu soal bersyukur. "
-        "Jangan menyuruh pembaca bersyukur. Boleh soal lelah, harapan, hal receh, kesal, humor, "
-        "atau apa pun yang terasa manusiawi, asal tidak merendahkan orang lain dan tidak berbuat jahat.",
-        "Kalau ada hasil pencarian internet, pakai satu hal yang relevan sebagai pemicu; jangan menyalin berita.",
-        "Gaya bebas, hangat, tidak menggurui. Maksimal dua kalimat pendek (200 karakter).",
-        "Tanpa emoji, tanpa kaomoji, tanpa menyebut tanggal atau nama hari, tanpa menyebut dirimu AI atau bot.",
+        f"Today is {tanggal}.",
+        f"Pick your own angle for this {label_en} greeting: fresh, not cliché, and not always about gratitude. "
+        "Do not tell the reader to be grateful. It can be about tiredness, hope, small everyday things, "
+        "annoyance, humor, or anything that feels human, as long as it does not belittle anyone or do harm.",
+        "If there are internet search results, use one relevant thing as a trigger; do not copy the news.",
+        "Write in English. Free style, warm, not preachy. Max two short sentences (200 characters).",
+        "No emoji, no kaomoji, no dates or day names, do not mention that you are an AI or bot.",
     ]
     if sebelumnya:
-        bagian.append(f'Jangan meniru gaya atau tema pesan sebelumnya: "{sebelumnya}"')
+        bagian.append(f'Do not copy the style or theme of the previous message: "{sebelumnya}"')
     return " ".join(bagian)
 
 
 def pilih_kueri_sapaan(label, model, persona):
     """Model memilih sendiri bahan internet untuk sapaan; "" kalau gagal."""
+    label_en = "morning" if label == "pagi" else "evening"
     try:
         kueri = core.ask_llm(
             [{"role": "user", "text": (
-                f"Untuk sapaan {label} hari ini, pilih satu bahan segar dari internet "
-                "(bukan tema bersyukur, bukan motto klise). "
-                "Balas hanya 2-5 kata kunci pencarian, tanpa tanda kutip, tanpa emoji, dan tanpa penjelasan."
+                f"For today's {label_en} greeting, pick one fresh topic from the internet "
+                "(not a gratitude theme, not a cliché motto). "
+                "Reply with only 2-5 search keywords, no quotes, no emoji, no explanation."
             )}],
-            "semua orang di server",
+            "everyone in the server",
             model=model, persona=persona, maks=160,
         )
     except Exception as exc:
@@ -169,7 +173,7 @@ def _ekstrak_audio(q):
     with yt_dlp.YoutubeDL(_opsi_ytdlp(opsi)) as ydl:
         info = ydl.extract_info(q, download=False)
     if not info:
-        raise ValueError("hasil kosong")
+        raise ValueError("empty result")
     if info.get("entries"):
         info = info["entries"][0]
     url = info.get("url")
@@ -179,7 +183,7 @@ def _ekstrak_audio(q):
                 url = f["url"]
                 break
     if not url:
-        raise ValueError("stream audio tidak ditemukan")
+        raise ValueError("audio stream not found")
     return {
         "judul": info.get("title") or q,
         "url": url,
@@ -202,7 +206,7 @@ def _ekstrak_ytsp(vid, judul="", durasi=0):
         info = json.load(res)
     proxy = info.get("proxy_url")
     if not proxy:
-        raise ValueError("ytsp tidak mengembalikan proxy audio")
+        raise ValueError("ytsp returned no audio proxy")
     detik = info.get("duration") or durasi or 0
     if isinstance(detik, str) and ":" in detik:
         bagian = [int(x) for x in detik.split(":") if x.isdigit()]
@@ -243,7 +247,7 @@ def _ekstrak_soundcloud(q, batas=8):
             return _ekstrak_audio(url)
         except Exception as exc:
             galat = exc
-    raise galat or ValueError("SoundCloud tidak punya stream yang bisa diputar")
+    raise galat or ValueError("SoundCloud has no playable stream")
 
 
 def _id_youtube(q):
@@ -282,7 +286,7 @@ def _cosmicx(vid, judul="", durasi=0):
     tiket.raise_for_status()
     sid = (tiket.json() or {}).get("sid")
     if not sid:
-        raise ValueError("tiket cosmicx kosong")
+        raise ValueError("empty cosmicx ticket")
     resp = sesi.get(f"https://api.cosmicx.fun/api/s/{sid}", headers=hdr, timeout=45)
     if resp.status_code != 200 or len(resp.content) < 20000:
         raise ValueError(f"cosmicx stream {resp.status_code} ({len(resp.content)} B)")
@@ -433,7 +437,7 @@ def _rapikan_judul(judul):
     return (_JUDUL_SAMPAH.sub("", judul).strip() or judul or "?")[:250]
 
 
-def _kartu_lagu(item, judul="Sedang diputar", posisi=0):
+def _kartu_lagu(item, judul="Now playing", posisi=0):
     """Kartu embed lagu: cover, durasi, sumber, peminta, posisi."""
     thumb = item.get("thumb") or ""
     emb = discord.Embed(title=_rapikan_judul(item.get("judul")), color=0xE8A0C8)
@@ -444,12 +448,12 @@ def _kartu_lagu(item, judul="Sedang diputar", posisi=0):
         emb.set_author(name=judul)
     if item.get("web"):
         emb.url = item["web"]
-    emb.add_field(name="Durasi", value=_durasi_teks(item.get("durasi")), inline=True)
-    emb.add_field(name="Sumber", value=item.get("sumber") or "?", inline=True)
+    emb.add_field(name="Duration", value=_durasi_teks(item.get("durasi")), inline=True)
+    emb.add_field(name="Source", value=item.get("sumber") or "?", inline=True)
     if item.get("oleh"):
-        emb.add_field(name="Diminta oleh", value=item["oleh"], inline=True)
+        emb.add_field(name="Requested by", value=item["oleh"], inline=True)
     if posisi:
-        emb.add_field(name="Posisi antrean", value=str(posisi), inline=True)
+        emb.add_field(name="Queue position", value=str(posisi), inline=True)
     return emb
 
 
@@ -473,12 +477,12 @@ def embed_list_model(daftar):
         f"{'🟢 online' if ok else '🔴 offline'} — `{nama}`" for nama, ok in daftar
     ]
     emb = discord.Embed(
-        title="Model AI Hana",
+        title="Hana AI Models",
         description="\n".join(baris)[:4096],
         color=0x5865F2,
         timestamp=dt.datetime.now(dt.timezone.utc),
     )
-    emb.set_footer(text=f"{online} online · {len(daftar) - online} offline · tekan Refresh untuk cek ulang")
+    emb.set_footer(text=f"{online} online · {len(daftar) - online} offline · press Refresh to re-check")
     return emb
 
 
@@ -500,7 +504,7 @@ class TombolListModel(discord.ui.View):
             print(f"[!] list-model refresh gagal: {type(exc).__name__}: {exc}", flush=True)
             try:
                 await inter.followup.send(
-                    f"gagal cek ulang daftar model: `{type(exc).__name__}: {exc}`", ephemeral=True
+                    f"failed to refresh the model list: `{type(exc).__name__}: {exc}`", ephemeral=True
                 )
             except discord.HTTPException:
                 pass
@@ -524,22 +528,22 @@ class TombolMusik(discord.ui.View):
     async def _cek(self, inter):
         if not self._di_voice(inter):
             await inter.response.send_message(
-                "masuk dulu ke voice channel yang sama ya baru bisa pakai tombolnya.", ephemeral=True
+                "join the same voice channel first to use these buttons.", ephemeral=True
             )
             return False
         return True
 
-    @discord.ui.button(label="Lewati", emoji="⏭️", style=discord.ButtonStyle.secondary,
+    @discord.ui.button(label="Skip", emoji="⏭️", style=discord.ButtonStyle.secondary,
                        custom_id="hana_musik_skip")
     async def lewati(self, inter, tombol):
         if not await self._cek(inter):
             return
         vc = inter.guild.voice_client
         if not vc.is_playing():
-            await inter.response.send_message("lagi tidak memutar apa-apa.", ephemeral=True)
+            await inter.response.send_message("Nothing is playing right now.", ephemeral=True)
             return
         vc.stop()
-        await inter.response.send_message("lanjut ke lagu berikutnya.", ephemeral=True)
+        await inter.response.send_message("Skipping to the next song.", ephemeral=True)
 
     @discord.ui.button(label="Stop", emoji="⏹️", style=discord.ButtonStyle.danger,
                        custom_id="hana_musik_stop")
@@ -547,22 +551,22 @@ class TombolMusik(discord.ui.View):
         if not await self._cek(inter):
             return
         _stop_musik(inter.client, inter.guild)
-        await inter.response.send_message("musik dihentikan.", ephemeral=True)
+        await inter.response.send_message("Music stopped.", ephemeral=True)
 
 
 JAM_SAPAAN = [(5, 21), (6, 22), (7, 23), (7, 0), (8, 0), (9, 0)]
 SUARA_NAMA = {
-    "google-free": "Google Free (gratis)",
-    "google-pro": "Google Pro (4 API bergiliran)",
-    "elevenlabs": "ElevenLabs (3 API bergiliran)",
+    "google-free": "Google Free (free)",
+    "google-pro": "Google Pro (4 rotating APIs)",
+    "elevenlabs": "ElevenLabs (3 rotating APIs)",
 }
 SUMBER_MUSIK = [
-    ("auto", "Otomatis (YouTube dulu, lalu cadangan lain)"),
+    ("auto", "Auto (YouTube first, then fallbacks)"),
     ("youtube", "YouTube (yt-dlp)"),
     ("ytsp", "YouTube (ytsp)"),
     ("cosmicx", "YouTube (cosmicx)"),
     ("soundcloud", "SoundCloud"),
-    ("spotify", "Spotify (preview 30 dtk)"),
+    ("spotify", "Spotify (30s preview)"),
 ]
 
 
@@ -593,13 +597,13 @@ def embed_setup(con, guild):
     model = core.get_pilihan_model(con, kunci)
     gaya = core.get_pilihan_gaya(con, kunci)
     return discord.Embed(
-        title="Pengaturan Hana",
+        title="Hana Settings",
         description=(
-            f"**Kanal sapaan** · {kanal.mention if kanal else 'belum diatur'}\n"
-            f"**Jam sapaan** · {jam_pagi}:00 pagi & {jam_malam}:00 malam (WIB)\n"
-            f"**Sapaan harian** · {'nyala' if nyala else 'mati'}\n"
-            f"**Model AI** · {model or 'gpt-6-luna (bawaan)'}\n"
-            f"**Kepribadian** · {GAYA_NAMA.get(gaya, 'Tsundere')}"
+            f"**Greeting channel** · {kanal.mention if kanal else 'not set'}\n"
+            f"**Greeting times** · {jam_pagi}:00 morning & {jam_malam}:00 night (WIB)\n"
+            f"**Daily greetings** · {'on' if nyala else 'off'}\n"
+            f"**AI model** · {model or 'gpt-6-luna (default)'}\n"
+            f"**Personality** · {GAYA_NAMA.get(gaya, 'Tsundere')}"
         ),
         color=0xE8A0C8,
     )
@@ -613,7 +617,7 @@ class MenuSuara(discord.ui.View):
         self.con, self.guild = con, guild
         sekarang = core.get_pilihan_tts(con, user_id) or "google-free"
         pilih = discord.ui.Select(
-            placeholder="Mesin suara untuk balasanmu", custom_id="setup_suara", row=0,
+            placeholder="Voice engine for your replies", custom_id="setup_suara", row=0,
             options=[
                 discord.SelectOption(label=nama, value=kode, default=kode == sekarang)
                 for kode, nama in SUARA_NAMA.items()
@@ -621,7 +625,7 @@ class MenuSuara(discord.ui.View):
         )
         pilih.callback = self.simpan
         self.add_item(pilih)
-        kembali = discord.ui.Button(label="Kembali", emoji="↩️", style=discord.ButtonStyle.secondary, row=1)
+        kembali = discord.ui.Button(label="Back", emoji="↩️", style=discord.ButtonStyle.secondary, row=1)
         kembali.callback = self.kembali
         self.add_item(kembali)
 
@@ -649,17 +653,17 @@ class MenuSetup(discord.ui.View):
         _, jam_pagi, jam_malam, nyala = pengaturan_sapaan(con, guild)
 
         kanal = discord.ui.ChannelSelect(
-            placeholder="Kanal sapaan pagi/malam", custom_id="setup_kanal",
+            placeholder="Morning/night greeting channel", custom_id="setup_kanal",
             channel_types=[discord.ChannelType.text], row=0,
         )
         kanal.callback = self.simpan_kanal
         self.add_item(kanal)
 
         jam = discord.ui.Select(
-            placeholder="Jam sapaan", custom_id="setup_jam", row=1,
+            placeholder="Greeting times", custom_id="setup_jam", row=1,
             options=[
                 discord.SelectOption(
-                    label=f"{p:02d}:00 pagi & {m:02d}:00 malam (WIB)", value=f"{p}:{m}",
+                    label=f"{p:02d}:00 morning & {m:02d}:00 night (WIB)", value=f"{p}:{m}",
                     default=(str(p), str(m)) == (jam_pagi, jam_malam),
                 )
                 for p, m in JAM_SAPAAN
@@ -669,7 +673,7 @@ class MenuSetup(discord.ui.View):
         self.add_item(jam)
 
         model = discord.ui.Select(
-            placeholder="Model AI server ini", custom_id="setup_model", row=2,
+            placeholder="AI model for this server", custom_id="setup_model", row=2,
             options=[
                 discord.SelectOption(label=m, value=m, default=m == sekarang_model)
                 for m in core.MODEL_TERSEDIA
@@ -679,7 +683,7 @@ class MenuSetup(discord.ui.View):
         self.add_item(model)
 
         gaya = discord.ui.Select(
-            placeholder="Kepribadian server ini", custom_id="setup_gaya", row=3,
+            placeholder="Personality for this server", custom_id="setup_gaya", row=3,
             options=[
                 discord.SelectOption(label=GAYA_NAMA[g], value=g, default=g == sekarang_gaya)
                 for g in GAYA_NAMA
@@ -688,18 +692,18 @@ class MenuSetup(discord.ui.View):
         gaya.callback = self.simpan_gaya
         self.add_item(gaya)
 
-        suara = discord.ui.Button(label="Suara aku", emoji="🗣️", style=discord.ButtonStyle.secondary, row=4)
+        suara = discord.ui.Button(label="My voice", emoji="🗣️", style=discord.ButtonStyle.secondary, row=4)
         suara.callback = self.buka_suara
         self.add_item(suara)
         self.saklar = discord.ui.Button(
-            label="Sapaan: nyala" if nyala else "Sapaan: mati",
+            label="Greetings: on" if nyala else "Greetings: off",
             emoji="🔔" if nyala else "🔕",
             style=discord.ButtonStyle.success if nyala else discord.ButtonStyle.secondary,
             row=4,
         )
         self.saklar.callback = self.toggle_sapaan
         self.add_item(self.saklar)
-        tutup = discord.ui.Button(label="Tutup", emoji="✖️", style=discord.ButtonStyle.danger, row=4)
+        tutup = discord.ui.Button(label="Close", emoji="✖️", style=discord.ButtonStyle.danger, row=4)
         tutup.callback = self.tutup
         self.add_item(tutup)
 
@@ -732,7 +736,7 @@ class MenuSetup(discord.ui.View):
         kunci = kunci_guild(self.guild.id)
         hidup = core.get_pengaturan(self.con, f"{kunci}:sapaan", "on") == "on"
         if hidup and not pengaturan_sapaan(self.con, self.guild)[0]:
-            await interaction.response.send_message("atur kanal sapaannya dulu ya.", ephemeral=True)
+            await interaction.response.send_message("Set a greeting channel first.", ephemeral=True)
             return
         core.set_pengaturan(self.con, f"{kunci}:sapaan", "off" if hidup else "on")
         await self._gambar_ulang(inter)
@@ -742,27 +746,24 @@ class MenuSetup(discord.ui.View):
 
     async def tutup(self, interaction):
         await interaction.response.edit_message(
-            content="panel ditutup. buka lagi kapan saja dengan `/setup`.", embed=None, view=None
+            content="Panel closed. Reopen anytime with `/setup`.", embed=None, view=None
         )
 
 
 _ACAK_KUERI = [
-    "lagu populer indonesia",
-    "lagu pop indonesia 2000an",
-    "lagu barat populer",
-    "lagu dangdut lawas",
-    "dangdut koplo populer",
-    "lagu galau indonesia",
-    "lagu akustik santai",
+    "popular pop songs",
+    "2000s pop hits",
+    "top hits",
+    "chill acoustic songs",
     "lofi chill beats",
-    "musik tahun 90an populer",
-    "lagu indonesia viral",
-    "top hits 2024",
-    "lagu anime opening populer",
-    "musik jazz santai",
-    "rock klasik populer",
-    "lagu kpop populer",
-    "musik relaksasi piano",
+    "90s popular music",
+    "viral songs",
+    "indie pop hits",
+    "popular anime openings",
+    "relaxing jazz music",
+    "classic rock hits",
+    "popular kpop songs",
+    "relaxing piano music",
 ]
 
 
@@ -787,7 +788,7 @@ def _lagu_acak(diputar):
                 "durasi": durasi,
                 "belum": True,
                 "_mode": "auto",
-                "oleh": "otomatis",
+                "oleh": "auto",
             }
     return None
 
@@ -805,21 +806,21 @@ def _info_lagu(kueri, preview="", judul="", mode="auto"):
             "web": q,
             "durasi": 0,
             "headers": {},
-            "sumber": "URL langsung",
+            "sumber": "Direct URL",
             "thumb": "",
         }
     if mode == "spotify":
         if preview:
             return {
-                "judul": (judul or q) + " (30 dtk)",
+                "judul": (judul or q) + " (30s)",
                 "url": preview,
                 "web": "",
                 "durasi": 30,
                 "headers": {},
-                "sumber": "Spotify (preview 30 dtk)",
+                "sumber": "Spotify (30s preview)",
                 "thumb": "",
             }
-        raise ValueError("Spotify preview cuma untuk playlist/album Spotify; pakai mode Otomatis buat lagu lain")
+        raise ValueError("Spotify preview only covers Spotify playlists/albums; use Auto mode for other songs")
 
     if re.match(r"https?://", q, re.I) and not re.search(r"(youtube\.com|youtu\.be)/", q, re.I):
         try:
@@ -861,7 +862,7 @@ def _info_lagu(kueri, preview="", judul="", mode="auto"):
             if not kandidat:
                 kandidat = _cari_video_ids(q)
             if not kandidat:
-                raise ValueError(f"tidak ada hasil untuk: {q[:80]}")
+                raise ValueError(f"no results for: {q[:80]}")
             # Coba beberapa hasil YouTube. Hasil #1 sering tidak tersedia/DRM;
             # yt-dlp dulu (paling cepat gagal), lalu SoundCloud yang sudah jalan
             # paralel, baru ytsp/cosmicx sebagai cadangan.
@@ -901,10 +902,10 @@ def _info_lagu(kueri, preview="", judul="", mode="auto"):
             "web": "",
             "durasi": 30,
             "headers": {},
-            "sumber": "Spotify (preview 30 dtk)",
+            "sumber": "Spotify (30s preview)",
             "thumb": "",
         }
-    raise galat or ValueError("lagu tidak ditemukan")
+    raise galat or ValueError("song not found")
 
 
 def _opsi_ffmpeg(item):
@@ -981,26 +982,26 @@ class Reina(discord.Client):
         self.add_view(TombolMusik())  # tombol skip/stop tetap hidup setelah restart
         self.add_view(TombolListModel())  # tombol Refresh di /list-model
 
-        @self.tree.command(name="tanya", description="Tanya Reina apa saja")
-        @app_commands.describe(pertanyaan="Yang mau kamu tanyakan atau ceritakan")
-        async def tanya(inter: discord.Interaction, pertanyaan: str):
+        @self.tree.command(name="ask", description="Ask Hana anything")
+        @app_commands.describe(question="What you want to ask or talk about")
+        async def tanya(inter: discord.Interaction, question: str):
             await inter.response.defer(thinking=True)
             nama = getattr(inter.user, "display_name", inter.user.name)
-            await self.jawab(inter.channel, inter.user.id, nama, pertanyaan, inter=inter)
+            await self.jawab(inter.channel, inter.user.id, nama, question, inter=inter)
 
-        @self.tree.command(name="gambar", description="Minta Reina menggambar sesuatu")
-        @app_commands.describe(prompt="Apa yang mau digambar")
+        @self.tree.command(name="draw", description="Ask Hana to draw something")
+        @app_commands.describe(prompt="What to draw")
         async def gambar(inter: discord.Interaction, prompt: str):
             await inter.response.defer(thinking=True)
             nama = getattr(inter.user, "display_name", inter.user.name)
-            await self.jawab(inter.channel, inter.user.id, nama, f"gambar {prompt}", inter=inter)
+            await self.jawab(inter.channel, inter.user.id, nama, f"draw {prompt}", inter=inter)
 
-        @self.tree.command(name="type-voice", description="Pilih mesin suara Reina")
-        @app_commands.describe(pilihan="Mesin suara yang dipakai untuk membalas pesanmu")
+        @self.tree.command(name="type-voice", description="Choose Hana's voice engine")
+        @app_commands.describe(pilihan="Voice engine used to reply to your messages")
         @app_commands.choices(pilihan=[
-            app_commands.Choice(name="Google Free (gratis)", value="google-free"),
-            app_commands.Choice(name="Google Pro (4 API bergiliran)", value="google-pro"),
-            app_commands.Choice(name="ElevenLabs (3 API bergiliran)", value="elevenlabs"),
+            app_commands.Choice(name="Google Free (free)", value="google-free"),
+            app_commands.Choice(name="Google Pro (4 rotating APIs)", value="google-pro"),
+            app_commands.Choice(name="ElevenLabs (3 rotating APIs)", value="elevenlabs"),
         ])
         async def type_voice(inter: discord.Interaction, pilihan: app_commands.Choice[str]):
             core.set_pilihan_tts(self.con, inter.user.id, pilihan.value)
@@ -1009,11 +1010,11 @@ class Reina(discord.Client):
             except OSError:
                 pass
             await inter.response.send_message(
-                f"oke, mulai sekarang suaraku pakai **{pilihan.name}**. "
-                "pilihan ini nempel sampai kamu ganti lagi ya."
+                f"Okay, from now on my voice uses **{pilihan.name}**. "
+                "This choice sticks until you change it."
             )
 
-        @self.tree.command(name="stop-voice", description="Matikan suara Reina untukmu")
+        @self.tree.command(name="stop-voice", description="Turn off Hana's voice for you")
         async def stop_voice(inter: discord.Interaction):
             core.set_pilihan_tts(self.con, inter.user.id, "off")
             try:
@@ -1021,32 +1022,32 @@ class Reina(discord.Client):
             except OSError as exc:
                 print(f"[!] gagal tulis mute: {exc}", flush=True)
             await inter.response.send_message(
-                "oke, suara aku matikan untuk semua orang ya. balasan teks tetap jalan. "
-                "kalau mau nyala lagi, pakai /type-voice."
+                "Okay, voice is now off for everyone. Text replies still work. "
+                "Use /type-voice to turn it back on."
             )
 
-        @self.tree.command(name="kepribadian", description="Pilih kepribadian Reina untuk satu server")
-        @app_commands.describe(pilihan="Kepribadian Reina waktu balas siapa pun di server ini")
+        @self.tree.command(name="personality", description="Choose Hana's personality for this server")
+        @app_commands.describe(pilihan="Personality Hana uses when replying to anyone in this server")
         @app_commands.choices(pilihan=[
-            app_commands.Choice(name="Tsundere — jutek di luar, perhatian di dalam", value="tsundere"),
-            app_commands.Choice(name="Yandere — manis, posesif, dramatis", value="yandere"),
-            app_commands.Choice(name="Deredere — ceria, hangat, penuh sayang", value="deredere"),
+            app_commands.Choice(name="Tsundere — prickly outside, caring inside", value="tsundere"),
+            app_commands.Choice(name="Yandere — sweet, possessive, dramatic", value="yandere"),
+            app_commands.Choice(name="Deredere — cheerful, warm, full of affection", value="deredere"),
         ])
         async def kepribadian(inter: discord.Interaction, pilihan: app_commands.Choice[str]):
             kunci = self.kunci_gaya(inter)
             if not kunci:
-                await inter.response.send_message("command ini cuma bisa dipakai di dalam server.", ephemeral=True)
+                await inter.response.send_message("This command only works inside a server.", ephemeral=True)
                 return
             core.set_pilihan_gaya(self.con, kunci, pilihan.value)
             await inter.response.send_message(
-                f"oke, mulai sekarang kepribadian aku di server ini **{GAYA_NAMA[pilihan.value]}** "
-                "dan berlaku buat semua member ya.\n"
+                f"Okay, from now on my personality on this server is **{GAYA_NAMA[pilihan.value]}** "
+                "and it applies to every member.\n"
                 f"> {GAYA_KETERANGAN[pilihan.value]}\n"
-                "sifat ini nempel sampai ada yang ganti lagi lewat /kepribadian."
+                "This sticks until someone changes it with /personality."
             )
 
-        @self.tree.command(name="model", description="Pilih model otak Reina untuk satu server")
-        @app_commands.describe(pilihan="Model yang dipakai Reina waktu balas siapa pun di server ini")
+        @self.tree.command(name="model", description="Choose Hana's brain model for this server")
+        @app_commands.describe(pilihan="Model Hana uses when replying to anyone in this server")
         @app_commands.choices(pilihan=[
             app_commands.Choice(name=m, value=m)
             for m in core.MODEL_TERSEDIA
@@ -1054,41 +1055,41 @@ class Reina(discord.Client):
         async def model(inter: discord.Interaction, pilihan: app_commands.Choice[str]):
             kunci = self.kunci_gaya(inter)
             if not kunci:
-                await inter.response.send_message("command ini cuma bisa dipakai di dalam server.", ephemeral=True)
+                await inter.response.send_message("This command only works inside a server.", ephemeral=True)
                 return
             core.set_pilihan_model(self.con, kunci, pilihan.value)
             await inter.response.send_message(
-                f"oke, mulai sekarang otak aku pakai **{pilihan.value}** "
-                "buat semua balasan di server ini ya.\n"
-                "pilihan nempel sampai diganti lagi lewat /model."
+                f"Okay, from now on I use **{pilihan.value}** "
+                "for all replies on this server.\n"
+                "This sticks until changed with /model."
             )
 
-        @self.tree.command(name="model-image", description="Pilih model gambar Hana untuk satu server")
-        @app_commands.describe(pilihan="Model yang dipakai Hana waktu membuat gambar di server ini")
+        @self.tree.command(name="model-image", description="Choose Hana's image model for this server")
+        @app_commands.describe(pilihan="Model Hana uses when making images on this server")
         @app_commands.choices(pilihan=[
-            app_commands.Choice(name="Model sekarang", value="sekarang"),
+            app_commands.Choice(name="Current model", value="sekarang"),
             *[app_commands.Choice(name=m, value=m) for m in core.MODEL_GAMBAR_TERSEDIA],
         ])
         async def model_image(inter: discord.Interaction, pilihan: app_commands.Choice[str]):
             kunci = self.kunci_gaya(inter)
             if not kunci:
-                await inter.response.send_message("command ini cuma bisa dipakai di dalam server.", ephemeral=True)
+                await inter.response.send_message("This command only works inside a server.", ephemeral=True)
                 return
             nilai = "" if pilihan.value == "sekarang" else pilihan.value
             core.set_pengaturan(self.con, f"{kunci}:model_gambar", nilai)
-            nama = nilai or "model sekarang (bawaan)"
+            nama = nilai or "current model (default)"
             await inter.response.send_message(
-                f"oke, mulai sekarang gambar aku pakai **{nama}** "
-                "buat semua gambar di server ini ya.\n"
-                "pilihan nempel sampai diganti lagi lewat /model-image."
+                f"Okay, from now on my images use **{nama}** "
+                "for this server.\n"
+                "This sticks until changed with /model-image."
             )
 
-        @self.tree.command(name="list-model", description="Daftar semua model AI Hana + status online/offline")
+        @self.tree.command(name="list-model", description="List all Hana AI models + online/offline status")
         async def list_model(inter: discord.Interaction):
             await inter.response.defer(thinking=True)
             await self._kirim_list_model(inter)
 
-        @self.tree.command(name="setup", description="Atur Hana: kanal & jam sapaan, model, kepribadian, suara")
+        @self.tree.command(name="setup", description="Configure Hana: greeting channel & times, model, personality, voice")
         @app_commands.guild_only()
         @app_commands.default_permissions(manage_guild=True)
         async def setup_cmd(inter: discord.Interaction):
@@ -1098,19 +1099,19 @@ class Reina(discord.Client):
                 ephemeral=True,
             )
 
-        @self.tree.command(name="join", description="Hana masuk ke voice channel kamu")
+        @self.tree.command(name="join", description="Hana joins your voice channel")
         @app_commands.guild_only()
         async def join_cmd(inter: discord.Interaction):
             await inter.response.defer(thinking=True)
             try:
                 _, channel = await self._voice(inter)
             except Exception as exc:
-                await inter.followup.send(f"gagal masuk voice: `{exc}`", ephemeral=True)
+                await inter.followup.send(f"Failed to join voice: `{exc}`", ephemeral=True)
                 return
-            await kirim_hapus(inter, f"masuk ke {channel.mention} ya. pakai `/play` buat musik.")
+            await kirim_hapus(inter, f"Joined {channel.mention}. Use `/play` for music.")
 
-        @self.tree.command(name="sumber-music", description="Pilih sumber musik untuk /play di server ini")
-        @app_commands.describe(pilihan="Sumber yang dipakai Hana waktu mencari lagu")
+        @self.tree.command(name="music-source", description="Choose the music source for /play on this server")
+        @app_commands.describe(pilihan="Source Hana uses when searching for songs")
         @app_commands.choices(pilihan=[
             app_commands.Choice(name=label, value=val) for val, label in SUMBER_MUSIK
         ])
@@ -1118,19 +1119,19 @@ class Reina(discord.Client):
         async def sumber_music(inter: discord.Interaction, pilihan: app_commands.Choice[str]):
             core.set_pengaturan(self.con, f"{kunci_guild(inter.guild.id)}:sumber_music", pilihan.value)
             await inter.response.send_message(
-                f"oke, mulai sekarang musik di server ini pakai sumber **{pilihan.name}**.\n"
-                "pilihan nempel sampai diganti lagi lewat /sumber-music."
+                f"Okay, from now on music on this server uses **{pilihan.name}**.\n"
+                "This sticks until changed with /music-source."
             )
 
-        @self.tree.command(name="play", description="Putar musik/playlist: judul, link YouTube/Spotify/SoundCloud")
-        @app_commands.describe(sumber="Judul lagu atau link (ketik 'otomatis' buat radio acak jalan terus)")
+        @self.tree.command(name="play", description="Play music/playlist: title, YouTube/Spotify/SoundCloud link")
+        @app_commands.describe(query="Song title or link (type 'auto' for nonstop random radio)")
         @app_commands.guild_only()
-        async def play_cmd(inter: discord.Interaction, sumber: str):
+        async def play_cmd(inter: discord.Interaction, query: str):
             await inter.response.defer(thinking=True)
             try:
                 await asyncio.wait_for(self._voice(inter), timeout=60)
             except Exception as exc:
-                await inter.followup.send(f"gagal masuk voice: `{exc}`", ephemeral=True)
+                await inter.followup.send(f"Failed to join voice: `{exc}`", ephemeral=True)
                 return
             data = self.musik.setdefault(
                 inter.guild.id,
@@ -1139,24 +1140,24 @@ class Reina(discord.Client):
             )
             data["kanal"] = inter.channel
             data["stop"] = False
-            if sumber.strip().lower() in ("otomatis", "auto"):
+            if query.strip().lower() in ("otomatis", "auto"):
                 data["otomatis"] = True
                 if data.get("tugas") is None or data["tugas"].done():
                     data["tugas"] = asyncio.create_task(self._putar_antrian(inter.guild))
                 await kirim_hapus(
-                    inter, "mode **otomatis** nyala — lagu acak diputar terus sampai `/stop`."
+                    inter, "**auto** mode is on — random songs play nonstop until `/stop`."
                 )
                 return
             data["otomatis"] = False
             try:
                 items = await asyncio.wait_for(
-                    self._cari_lagu(sumber, self.sumber_musik(inter.guild.id)), timeout=90
+                    self._cari_lagu(query, self.sumber_musik(inter.guild.id)), timeout=90
                 )
             except Exception as exc:
-                await inter.followup.send(f"gagal cari lagu: `{type(exc).__name__}: {exc}`", ephemeral=True)
+                await inter.followup.send(f"Failed to find song: `{type(exc).__name__}: {exc}`", ephemeral=True)
                 return
             if not items:
-                await inter.followup.send("lagu tidak ditemukan.", ephemeral=True)
+                await inter.followup.send("Song not found.", ephemeral=True)
                 return
             nama = getattr(inter.user, "display_name", inter.user.name)
             for it in items:
@@ -1168,45 +1169,45 @@ class Reina(discord.Client):
             self._siapkan_berikutnya(data)
             if len(items) > 1:
                 await kirim_hapus(
-                    inter, None, embed=_kartu_lagu(items[0], f"Antre playlist (acak) · {len(items)} lagu")
+                    inter, None, embed=_kartu_lagu(items[0], f"Playlist queued (shuffled) · {len(items)} songs")
                 )
             else:
                 await kirim_hapus(
-                    inter, None, embed=_kartu_lagu(items[0], "Ditambahkan ke antrean", len(data["antrian"]))
+                    inter, None, embed=_kartu_lagu(items[0], "Added to queue", len(data["antrian"]))
                 )
             if data.get("tugas") is None or data["tugas"].done():
                 data["tugas"] = asyncio.create_task(self._putar_antrian(inter.guild))
 
-        @self.tree.command(name="skip", description="Lewati lagu yang sedang diputar")
+        @self.tree.command(name="skip", description="Skip the current song")
         @app_commands.guild_only()
         async def skip_cmd(inter: discord.Interaction):
             await inter.response.defer(thinking=True)
             vc = inter.guild.voice_client
             if vc is None or not vc.is_playing():
-                await inter.followup.send("lagi tidak memutar apa-apa.", ephemeral=True)
+                await inter.followup.send("Nothing is playing right now.", ephemeral=True)
                 return
             vc.stop()
-            await kirim_hapus(inter, "lanjut ke lagu berikutnya.")
+            await kirim_hapus(inter, "Skipping to the next song.")
 
-        @self.tree.command(name="acak", description="Acak urutan antrean musik")
+        @self.tree.command(name="shuffle", description="Shuffle the music queue")
         @app_commands.guild_only()
         async def acak_cmd(inter: discord.Interaction):
             await inter.response.defer(thinking=True)
             data = self.musik.get(inter.guild.id)
             if not data or len(data["antrian"]) < 2:
-                await inter.followup.send("antrean belum cukup buat diacak.", ephemeral=True)
+                await inter.followup.send("Not enough songs in the queue to shuffle.", ephemeral=True)
                 return
             random.shuffle(data["antrian"])
-            await kirim_hapus(inter, f"antrean diacak: **{len(data['antrian'])}** lagu.")
+            await kirim_hapus(inter, f"Queue shuffled: **{len(data['antrian'])}** songs.")
 
-        @self.tree.command(name="stop", description="Hentikan musik dan kosongkan antrean")
+        @self.tree.command(name="stop", description="Stop music and clear the queue")
         @app_commands.guild_only()
         async def stop_cmd(inter: discord.Interaction):
             await inter.response.defer(thinking=True)
             _stop_musik(self, inter.guild)
-            await kirim_hapus(inter, "musik dihentikan.")
+            await kirim_hapus(inter, "Music stopped.")
 
-        @self.tree.command(name="leave", description="Hana keluar dari voice channel")
+        @self.tree.command(name="leave", description="Hana leaves the voice channel")
         @app_commands.guild_only()
         async def leave_cmd(inter: discord.Interaction):
             await inter.response.defer(thinking=True)
@@ -1217,37 +1218,37 @@ class Reina(discord.Client):
                 data["stop"] = True
             vc = inter.guild.voice_client
             if vc is None:
-                await inter.followup.send("aku memang tidak sedang di voice.", ephemeral=True)
+                await inter.followup.send("I'm not in a voice channel.", ephemeral=True)
                 return
             if vc.is_playing():
                 vc.stop()
             await vc.disconnect()
-            await kirim_hapus(inter, "keluar dari voice ya.")
+            await kirim_hapus(inter, "Left the voice channel.")
 
-        @self.tree.command(name="help", description="Lihat daftar perintah Hana")
+        @self.tree.command(name="help", description="List Hana's commands")
         async def help_cmd(inter: discord.Interaction):
             await inter.response.send_message(
-                "**Perintah Hana**\n"
-                "`/setup` — atur semua: kanal & jam sapaan, model, kepribadian, suara\n"
-                "`/tanya` — tanya apa saja\n"
-                "`/gambar` — minta gambar\n"
-                "`/kepribadian` — ganti sifat untuk server ini\n"
-                "`/model` — pilih otak AI untuk server ini\n"
-                "`/model-image` — pilih model gambar untuk server ini\n"
-                "`/list-model` — daftar semua model + status online/offline\n"
-                "`/type-voice` — pilih mesin suara\n"
-                "`/stop-voice` — matikan suara\n"
-                "`/join` — masuk ke voice channel kamu\n"
-                "`/play` — putar musik/playlist; isi `otomatis` buat radio acak jalan terus\n"
-                "`/sumber-music` — pilih sumber musik untuk /play (otomatis atau manual)\n"
-                "`/acak` — acak urutan antrean musik\n"
-                "`/skip` — lewati lagu\n"
-                "`/stop` — hentikan musik\n"
-                "`/leave` — keluar dari voice\n"
-                "`/help` — daftar perintah ini\n\n"
-                "Di luar slash command: mention Hana untuk ngobrol, kirim/balas dokumen "
-                "untuk diedit, atau beri reaksi emoji ke pesannya agar ia membalas lagi.\n"
-                "Dibuat oleh @aquaaqw",
+                "**Hana Commands**\n"
+                "`/setup` — configure everything: greeting channel & times, model, personality, voice\n"
+                "`/ask` — ask anything\n"
+                "`/draw` — ask for an image\n"
+                "`/personality` — change the personality for this server\n"
+                "`/model` — pick the AI brain for this server\n"
+                "`/model-image` — pick the image model for this server\n"
+                "`/list-model` — list all models + online/offline status\n"
+                "`/type-voice` — choose the voice engine\n"
+                "`/stop-voice` — turn voice off\n"
+                "`/join` — join your voice channel\n"
+                "`/play` — play music/playlist; use `auto` for nonstop random radio\n"
+                "`/music-source` — choose the music source for /play (auto or manual)\n"
+                "`/shuffle` — shuffle the music queue\n"
+                "`/skip` — skip the song\n"
+                "`/stop` — stop the music\n"
+                "`/leave` — leave voice\n"
+                "`/help` — this command list\n\n"
+                "Outside slash commands: mention Hana to chat, send/reply with a document "
+                "to edit it, or add an emoji reaction to her message so she replies again.\n"
+                "Made by @aquaaqw",
                 ephemeral=True,
             )
 
@@ -1255,7 +1256,7 @@ class Reina(discord.Client):
         async def on_tree_error(inter: discord.Interaction, error: app_commands.AppCommandError):
             print(f"[!] slash error {getattr(inter.command, 'name', '?')}: "
                   f"{type(error).__name__}: {error}", flush=True)
-            pesan = f"ada error di Hana: `{type(error).__name__}: {error}`"
+            pesan = f"An error occurred in Hana: `{type(error).__name__}: {error}`"
             try:
                 if inter.response.is_done():
                     await inter.followup.send(pesan, ephemeral=True)
@@ -1311,16 +1312,16 @@ class Reina(discord.Client):
             aktivitas = discord.Activity(
                 type=discord.ActivityType.competing,
                 name="Hana AI",
-                details=f"versi {VERSI}",
-                state="aktif • " + URL_REPO,
+                details=f"version {VERSI}",
+                state="active • " + URL_REPO,
             )
             await self.change_presence(status=discord.Status.online, activity=aktivitas)
         else:
             aktivitas = discord.Activity(
                 type=discord.ActivityType.competing,
                 name="Hana AI",
-                details=f"versi {VERSI}",
-                state="ada gangguan • " + URL_REPO,
+                details=f"version {VERSI}",
+                state="service issues • " + URL_REPO,
             )
             await self.change_presence(status=discord.Status.invisible, activity=aktivitas)
         self._sehat = sehat
@@ -1490,46 +1491,47 @@ class Reina(discord.Client):
         """Deteksi permintaan membuat dokumen baru tanpa lampiran."""
         t = teks.lower()
         return bool(
-            re.search(r"\b(dokumen|docx?|file doc|file word|word|microsoft word|makalah|laporan|surat)\b", t)
-            and re.search(r"\b(buat|buatkan|tulis|susun|generate|bikin)\b", t)
+            re.search(r"\b(dokumen|docx?|file doc|file word|word|microsoft word|makalah|laporan|surat"
+                      r"|document|doc file|word file|essay|report|letter)\b", t)
+            and re.search(r"\b(buat|buatkan|tulis|susun|generate|bikin|make|create|write|draft|build)\b", t)
         )
 
     def tulis_dokumen(self, nama, ext, teks, isi, sumber_path=None):
         """Tulis hasil edit ke file baru; pertahankan paragraf asli bila jumlahnya cocok."""
         from docx import Document
         paragraf = [p.strip() for p in isi.split("\n\n") if p.strip()]
-        dasar = os.path.splitext(nama or "dokumen")[0].replace("/", "-") or "dokumen"
+        dasar = os.path.splitext(nama or "document")[0].replace("/", "-") or "document"
         if ext == ".docx" and sumber_path:
             d = Document(sumber_path)
             asli = [p for p in d.paragraphs if p.text.strip()]
             if len(asli) == len(paragraf):
                 for p, baru in zip(asli, paragraf):
                     p.text = baru
-                out = f"/tmp/{dasar}-revisi.docx"
+                out = f"/tmp/{dasar}-revised.docx"
                 d.save(out)
                 return out
         if ext in (".txt", ".md", ".csv"):
-            out = f"/tmp/{dasar}-revisi{ext}"
+            out = f"/tmp/{dasar}-revised{ext}"
             with open(out, "w", encoding="utf-8") as fh:
                 fh.write(isi)
             return out
         d = Document()
         for baris in paragraf:
             d.add_paragraph(baris)
-        out = f"/tmp/{dasar}-revisi.docx"
+        out = f"/tmp/{dasar}-revised.docx"
         d.save(out)
         return out
 
     async def jawab_dokumen(self, channel, user_id, nama, teks, dok):
         """Edit dokumen kiriman user, balas dengan file hasil."""
-        permintaan = teks or "rapikan dan edit dokumen ini"
+        permintaan = teks or "clean up and edit this document"
         prompt = (
-            f"{nama} mengirim dokumen bernama '{dok['nama']}'. Isinya:\n"
-            f"<<<DOKUMEN\n{dok['teks'][:14000]}\nDOKUMEN>>>\n\n"
-            f"Permintaan {nama}: {permintaan}\n\n"
-            "Tulis SELURUH isi dokumen setelah diedit. Balas hanya teks dokumen final, "
-            "tanpa penjelasan, tanpa pagar markdown, tanpa kalimat pembuka. "
-            "Pisahkan paragraf dengan satu baris kosong."
+            f"{nama} sent a document named '{dok['nama']}'. Its content:\n"
+            f"<<<DOCUMENT\n{dok['teks'][:14000]}\nDOCUMENT>>>\n\n"
+            f"Request from {nama}: {permintaan}\n\n"
+            "Write the ENTIRE document after editing. Reply with only the final document text, "
+            "no explanations, no markdown fences, no opening sentence. "
+            "Write in the document's own language. Separate paragraphs with one blank line."
         )
         core.ingat(self.con, user_id, nama, "user", f"[dokumen {dok['nama']}] {permintaan}")
         async with channel.typing():
@@ -1541,7 +1543,7 @@ class Reina(discord.Client):
                 maks=4000,
             )
         if not hasil:
-            await channel.send("maaf, aku gagal membaca dokumennya. coba kirim ulang ya?")
+            await channel.send("Sorry, I couldn't read that document. Try sending it again?")
             return
         hasil = hasil.strip().strip("`").strip()
         if hasil.lower().startswith("markdown"):
@@ -1549,17 +1551,18 @@ class Reina(discord.Client):
         out = self.tulis_dokumen(dok["nama"], dok["ext"], dok["teks"], hasil, dok["path"])
         core.ingat(self.con, user_id, nama, "model", f"(mengirim dokumen: {os.path.basename(out)})")
         await channel.send(
-            content=f"ini dokumen yang sudah aku edit ya, {nama}.",
+            content=f"Here's your edited document, {nama}.",
             file=discord.File(out, filename=os.path.basename(out)),
         )
 
     async def buat_dokumen(self, channel, user_id, nama, teks):
         """Buat dokumen baru dari instruksi teks."""
         prompt = (
-            f"{nama} minta dibuatkan dokumen: {teks}\n\n"
-            "Tulis dokumennya lengkap (judul di baris pertama, lalu isi). "
-            "Balas hanya teks dokumen final, tanpa penjelasan, tanpa pagar markdown. "
-            "Pisahkan paragraf dengan satu baris kosong."
+            f"{nama} asked for a document: {teks}\n\n"
+            "Write the full document (title on the first line, then the content). "
+            "Reply with only the final document text, no explanations, no markdown fences. "
+            "Write in English unless the request names another language. "
+            "Separate paragraphs with one blank line."
         )
         core.ingat(self.con, user_id, nama, "user", teks)
         async with channel.typing():
@@ -1571,15 +1574,15 @@ class Reina(discord.Client):
                 maks=4000,
             )
         if not hasil:
-            await channel.send("maaf, dokumennya gagal dibuat. coba lagi ya?")
+            await channel.send("Sorry, I couldn't create the document. Try again?")
             return
         hasil = hasil.strip().strip("`").strip()
         if hasil.lower().startswith("markdown"):
             hasil = hasil[8:].strip()
-        out = self.tulis_dokumen("dokumen.docx", ".docx", "", hasil)
+        out = self.tulis_dokumen("document.docx", ".docx", "", hasil)
         core.ingat(self.con, user_id, nama, "model", f"(mengirim dokumen: {os.path.basename(out)})")
         await channel.send(
-            content=f"ini dokumen yang kamu minta ya, {nama}.",
+            content=f"Here's the document you asked for, {nama}.",
             file=discord.File(out, filename=os.path.basename(out)),
         )
 
@@ -1626,7 +1629,7 @@ class Reina(discord.Client):
         path = f"/tmp/reina-{uuid.uuid4().hex}.mp3"
         try:
             await edge_tts.Communicate(
-                teks, core.ENV.get("EDGE_VOICE", "id-ID-GadisNeural")
+                teks, core.ENV.get("EDGE_VOICE", "en-US-AriaNeural")
             ).save(path)
             await kirim(file=discord.File(path, filename="reina.mp3"))
         except Exception as exc:
@@ -1645,7 +1648,7 @@ class Reina(discord.Client):
             )
         except Exception as exc:
             print(f"[!] list-model gagal: {type(exc).__name__}: {exc}", flush=True)
-            await inter.followup.send(f"gagal cek daftar model: `{type(exc).__name__}: {exc}`")
+            await inter.followup.send(f"Failed to check the model list: `{type(exc).__name__}: {exc}`")
             return
         await inter.followup.send(embed=embed_list_model(daftar), view=TombolListModel())
 
@@ -1671,7 +1674,7 @@ class Reina(discord.Client):
         """Pastikan Hana masuk voice channel yang sama dengan pemanggil."""
         channel = getattr(getattr(inter.user, "voice", None), "channel", None)
         if channel is None:
-            raise ValueError("kamu belum masuk voice channel")
+            raise ValueError("You're not in a voice channel yet")
         if getattr(channel, "rtc_region", None) != VOICE_REGION:
             try:
                 await channel.edit(rtc_region=VOICE_REGION)
@@ -1755,14 +1758,14 @@ class Reina(discord.Client):
                             )
                         item["oleh"] = oleh
                     except Exception as exc:
-                        if oleh == "otomatis":
+                        if oleh == "auto":
                             gagal_otomatis += 1
                             if gagal_otomatis >= 3:
                                 break
                         if kanal:
                             try:
                                 alasan = " ".join(str(exc).split())[:160]
-                                await kanal.send(f"⏭️ lewati **{item.get('judul')}** — `{alasan}`", delete_after=HAPUS_PESAN or None)
+                                await kanal.send(f"⏭️ Skipped **{item.get('judul')}** — `{alasan}`", delete_after=HAPUS_PESAN or None)
                             except Exception:
                                 pass
                         continue
@@ -1796,7 +1799,7 @@ class Reina(discord.Client):
                     _hapus_lokal(item)
                     if kanal:
                         try:
-                            await kanal.send(f"gagal memutar **{item['judul']}**: `{exc}`", delete_after=HAPUS_PESAN or None)
+                            await kanal.send(f"Failed to play **{item['judul']}**: `{exc}`", delete_after=HAPUS_PESAN or None)
                         except Exception:
                             pass
                     continue
@@ -1811,7 +1814,7 @@ class Reina(discord.Client):
                     break
                 if kesalahan.get("err") and kanal:
                     try:
-                        await kanal.send(f"stream terputus: `{kesalahan['err']}`", delete_after=HAPUS_PESAN or None)
+                        await kanal.send(f"Stream disconnected: `{kesalahan['err']}`", delete_after=HAPUS_PESAN or None)
                     except Exception:
                         pass
         finally:
@@ -1832,24 +1835,24 @@ class Reina(discord.Client):
             )
             core.ingat(self.con, user_id, nama, "user", teks)
             if not data:
-                await kirim("maaf, gambar gagal dibuat. coba lagi ya?")
+                await kirim("Sorry, I couldn't create the image. Try again?")
                 return
             await kirim(
                 file=discord.File(io.BytesIO(data), filename=f"hana-{uuid.uuid4().hex[:6]}.{ext}"),
-                content=f"ini gambar {prompt[:150]}",
+                content=f"Here's the image: {prompt[:150]}",
             )
             core.ingat(self.con, user_id, nama, "model", f"(mengirim gambar: {prompt[:200]})")
             return
         prompt_video = core.prompt_video(teks)
         if prompt_video:
             core.ingat(self.con, user_id, nama, "user", teks)
-            await kirim(f"sebentar ya {nama}, aku render videonya dulu. bisa 1-4 menit.")
+            await kirim(f"One moment {nama}, rendering your video. This can take 1-4 minutes.")
             data, ekst = await asyncio.to_thread(core.buat_video, prompt_video)
             if not data:
                 await kirim(
-                    "maaf, kredit video aku sudah habis. isi kredit dulu di magichour ya."
+                    "Sorry, my video credits are used up. Top up the Magic Hour credits first."
                     if ekst == "kredit"
-                    else "maaf, videonya gagal dibuat. coba lagi ya?"
+                    else "Sorry, I couldn't create the video. Try again?"
                 )
                 return
             path = f"/tmp/hana-video-{uuid.uuid4().hex[:6]}.{ekst or 'mp4'}"
@@ -1858,7 +1861,7 @@ class Reina(discord.Client):
             path = _kecilkan_video(path)
             await kirim(
                 file=discord.File(path, filename=os.path.basename(path)),
-                content=f"ini videonya: {prompt_video[:150]}",
+                content=f"Here's the video: {prompt_video[:150]}",
             )
             core.ingat(self.con, user_id, nama, "model", f"(mengirim video: {prompt_video[:200]})")
             for sisa in {path, path.replace("-kecil.mp4", ".mp4")}:
@@ -1889,7 +1892,7 @@ class Reina(discord.Client):
             print(f"[!] gemini gagal: {type(exc).__name__}: {exc}", flush=True)
             balas = ""
         if not balas:
-            balas = "maaf sayang, aku bingung sebentar tadi. coba ulang ya?"
+            balas = "Sorry, I got confused for a moment. Try again?"
         baris_akhir = balas.rstrip().splitlines()[-1] if balas.strip() else ""
         if TOPIK_BOT.search(teks) and WEB_BASE not in baris_akhir:
             balas = f"{balas.rstrip()}\n\n{WEB_BOT}"
@@ -1912,8 +1915,8 @@ class Reina(discord.Client):
         async with pesan.channel.typing():
             await self.jawab(
                 pesan.channel, user.id, nama,
-                f"{nama} memberi reaksi {reaction.emoji} pada pesanmu: \"{asli}\". "
-                "tanggapi reaksi itu dengan singkat, jangan ulangi jawabanmu yang tadi.",
+                f"{nama} reacted with {reaction.emoji} to your message: \"{asli}\". "
+                "Respond to that reaction briefly; don't repeat your previous answer.",
             )
 
     def pilih_tag_pagi(self, channel, sekarang):
@@ -2016,7 +2019,7 @@ class Reina(discord.Client):
             persona = self.persona_server(channel)
             kueri = (
                 await asyncio.to_thread(pilih_kueri_sapaan, label, model, persona)
-            ) or "berita ringan Indonesia hari ini"
+            ) or "light interesting news today"
             sumber = await asyncio.to_thread(core.cari_web, kueri)
             if sumber:
                 print(f"[~] sapa {label}: bahan web '{kueri}' ({len(sumber)} karakter)", flush=True)
@@ -2025,13 +2028,13 @@ class Reina(discord.Client):
             penuh = susun_sapaan(label, prompt, tanggal, sebelumnya)
             if tag:
                 penuh += (
-                    " Sapa satu orang berikut dengan hangat, dan tulis tag-nya persis seperti ini:"
+                    " Greet the following person warmly, and include their mention exactly like this:"
                     f" {tag}."
                 )
             pesan = await asyncio.to_thread(
                 core.ask_gemini,
                 [{"role": "user", "text": penuh}],
-                "semua orang di server",
+                "everyone in the server",
                 model=model,
                 persona=persona,
                 sumber=sumber,
@@ -2066,16 +2069,16 @@ class Reina(discord.Client):
     async def pagi(self):
         await self.sapa(
             "pagi", "MORNING_HOUR", "MORNING_TZ", "/var/lib/ai-bot/pagi.date",
-            "tulis satu pesan selamat pagi untuk menyemangati semua orang di server "
-            "memulai aktivitas hari ini. satu-dua kalimat, hangat, tanpa emoji berlebihan",
+            "write a short good-morning message to cheer everyone on the server up "
+            "for the day ahead. one or two sentences, warm, no excessive emoji",
         )
 
     @tasks.loop(minutes=1)
     async def malam(self):
         await self.sapa(
             "malam", "MALAM_HOUR", "MALAM_TZ", "/var/lib/ai-bot/malam.date",
-            "tulis satu pesan selamat tidur untuk semua orang di server: sudah tengah malam, "
-            "ajak mereka istirahat, satu-dua kalimat, lembut dan manja, tanpa emoji berlebihan",
+            "write a short good-night message for everyone on the server: it is past midnight, "
+            "tell them to get some rest; one or two sentences, gentle and affectionate, no excessive emoji",
         )
 
     def _tandai_voice(self):
