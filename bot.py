@@ -1770,6 +1770,11 @@ class Reina(discord.Client):
                 data["lagu_aktif"] = item
                 data["coba"] = 0
                 gagal_otomatis = 0
+                if kanal:
+                    try:
+                        await kanal.send(embed=_kartu_lagu(item), view=TombolMusik(), delete_after=HAPUS_PESAN or None)
+                    except Exception:
+                        pass
                 kesalahan = {}
                 selesai = asyncio.Event()
                 loop = asyncio.get_running_loop()
