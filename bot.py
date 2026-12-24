@@ -28,6 +28,7 @@ VOICE_STATE_PATH = os.environ.get("HANA_VOICE_STATE", "/var/lib/ai-bot/voice-akt
 MUTE_PATH = "/var/lib/ai-bot/tts_mute"
 EMOJI = ["🩷", "💞", "🥺", "😤", "💌", "🌸"]
 GAYA_NAMA = {"tsundere": "Tsundere", "yandere": "Yandere", "deredere": "Deredere"}
+BAHASA_NAMA = {"id": "Bahasa Indonesia", "en": "English"}
 GAYA_KETERANGAN = {
     "tsundere": "prickly and aloof on the outside, but secretly caring. flusters when praised.",
     "yandere": "sweet and attentive, but possessive and quick to get jealous. anime-style dramatic.",
@@ -121,9 +122,10 @@ def rapikan_sapaan(teks):
     return teks
 
 
-def susun_sapaan(label, instruksi, tanggal, sebelumnya=""):
+def susun_sapaan(label, instruksi, tanggal, sebelumnya="", bahasa="en"):
     """Prompt sapaan bebas: tema dipilih model sendiri, bukan daftar tetap."""
     label_en = "morning" if label == "pagi" else "evening"
+    bahasa_teks = "Indonesian (Bahasa Indonesia)" if bahasa == "id" else "English"
     bagian = [
         f"{instruksi}.",
         f"Today is {tanggal}.",
@@ -131,7 +133,7 @@ def susun_sapaan(label, instruksi, tanggal, sebelumnya=""):
         "Do not tell the reader to be grateful. It can be about tiredness, hope, small everyday things, "
         "annoyance, humor, or anything that feels human, as long as it does not belittle anyone or do harm.",
         "If there are internet search results, use one relevant thing as a trigger; do not copy the news.",
-        "Write in English. Free style, warm, not preachy. Max two short sentences (200 characters).",
+        f"Write in {bahasa_teks}. Free style, warm, not preachy. Max two short sentences (200 characters).",
         "No emoji, no kaomoji, no dates or day names, do not mention that you are an AI or bot.",
     ]
     if sebelumnya:
@@ -596,6 +598,7 @@ def embed_setup(con, guild):
     kanal, jam_pagi, jam_malam, nyala = pengaturan_sapaan(con, guild)
     model = core.get_pilihan_model(con, kunci)
     gaya = core.get_pilihan_gaya(con, kunci)
+    bahasa = core.get_pengaturan(con, f"{kunci}:bahasa", "id")
     return discord.Embed(
         title="Hana Settings",
         description=(
@@ -603,7 +606,8 @@ def embed_setup(con, guild):
             f"**Greeting times** · {jam_pagi}:00 morning & {jam_malam}:00 night (WIB)\n"
             f"**Daily greetings** · {'on' if nyala else 'off'}\n"
             f"**AI model** · {model or 'gpt-6-luna (default)'}\n"
-            f"**Personality** · {GAYA_NAMA.get(gaya, 'Tsundere')}"
+            f"**Personality** · {GAYA_NAMA.get(gaya, 'Tsundere')}\n"
+            f"**Chat language** · {BAHASA_NAMA.get(bahasa, 'Bahasa Indonesia')}"
         ),
         color=0xE8A0C8,
     )
@@ -1046,6 +1050,24 @@ class Reina(discord.Client):
                 "This sticks until someone changes it with /personality."
             )
 
+        @self.tree.command(name="chat-bahasa", description="Choose Hana's reply language for this server")
+        @app_commands.describe(pilihan="Language Hana uses when replying to anyone in this server")
+        @app_commands.choices(pilihan=[
+            app_commands.Choice(name="Bahasa Indonesia", value="id"),
+            app_commands.Choice(name="English", value="en"),
+        ])
+        async def chat_bahasa(inter: discord.Interaction, pilihan: app_commands.Choice[str]):
+            kunci = self.kunci_gaya(inter)
+            if not kunci:
+                await inter.response.send_message("This command only works inside a server.", ephemeral=True)
+                return
+            core.set_pengaturan(self.con, f"{kunci}:bahasa", pilihan.value)
+            await inter.response.send_message(
+                f"Okay, from now on I reply in **{BAHASA_NAMA[pilihan.value]}** on this server, "
+                "including daily greetings.\n"
+                "This sticks until changed with /chat-bahasa."
+            )
+
         @self.tree.command(name="model", description="Choose Hana's brain model for this server")
         @app_commands.describe(pilihan="Model Hana uses when replying to anyone in this server")
         @app_commands.choices(pilihan=[
@@ -1233,6 +1255,7 @@ class Reina(discord.Client):
                 "`/ask` — ask anything\n"
                 "`/draw` — ask for an image\n"
                 "`/personality` — change the personality for this server\n"
+                "`/chat-bahasa` — choose Hana's reply language for this server (Indonesian or English)\n"
                 "`/model` — pick the AI brain for this server\n"
                 "`/model-image` — pick the image model for this server\n"
                 "`/list-model` — list all models + online/offline status\n"
@@ -1670,6 +1693,10 @@ class Reina(discord.Client):
     def persona_server(self, sasaran):
         return core.load_gaya(core.get_pilihan_gaya(self.con, self.kunci_gaya(sasaran)))
 
+    def bahasa_server(self, sasaran):
+        pilihan = core.get_pengaturan(self.con, f"{self.kunci_gaya(sasaran)}:bahasa", "id")
+        return pilihan if pilihan in BAHASA_NAMA else "id"
+
     async def _voice(self, inter):
         """Pastikan Hana masuk voice channel yang sama dengan pemanggil."""
         channel = getattr(getattr(inter.user, "voice", None), "channel", None)
@@ -1887,6 +1914,7 @@ class Reina(discord.Client):
                 persona=persona,
                 gambar=gambar,
                 sumber=sumber,
+                bahasa=self.bahasa_server(channel),
             )
         except Exception as exc:
             print(f"[!] gemini gagal: {type(exc).__name__}: {exc}", flush=True)
@@ -2025,7 +2053,8 @@ class Reina(discord.Client):
                 print(f"[~] sapa {label}: bahan web '{kueri}' ({len(sumber)} karakter)", flush=True)
             else:
                 print(f"[!] sapa {label}: pencarian web kosong/gagal ('{kueri}')", flush=True)
-            penuh = susun_sapaan(label, prompt, tanggal, sebelumnya)
+            bahasa = self.bahasa_server(channel)
+            penuh = susun_sapaan(label, prompt, tanggal, sebelumnya, bahasa)
             if tag:
                 penuh += (
                     " Greet the following person warmly, and include their mention exactly like this:"
@@ -2039,6 +2068,7 @@ class Reina(discord.Client):
                 persona=persona,
                 sumber=sumber,
                 sitasi=False,
+                bahasa=bahasa,
             )
             if pesan:
                 pesan = rapikan_sapaan(pesan)
