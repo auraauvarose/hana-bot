@@ -1132,6 +1132,19 @@ class Reina(discord.Client):
                 return
             await kirim_hapus(inter, f"Joined {channel.mention}. Use `/play` for music.")
 
+        @self.tree.command(name="audio", description="Set Hana's music volume on this server (percent)")
+        @app_commands.describe(persen="Volume 0-100, default 100")
+        @app_commands.guild_only()
+        async def audio_cmd(inter: discord.Interaction, persen: app_commands.Range[int, 0, 100]):
+            core.set_pengaturan(self.con, f"{kunci_guild(inter.guild.id)}:volume", persen)
+            vc = inter.guild.voice_client
+            if vc and isinstance(vc.source, discord.PCMVolumeTransformer):
+                vc.source.volume = persen / 100
+            await inter.response.send_message(
+                f"Volume set to **{persen}%** for this server.\n"
+                "This sticks until changed with /audio."
+            )
+
         @self.tree.command(name="music-source", description="Choose the music source for /play on this server")
         @app_commands.describe(pilihan="Source Hana uses when searching for songs")
         @app_commands.choices(pilihan=[
@@ -1263,6 +1276,7 @@ class Reina(discord.Client):
                 "`/stop-voice` — turn voice off\n"
                 "`/join` — join your voice channel\n"
                 "`/play` — play music/playlist; use `auto` for nonstop random radio\n"
+                "`/audio` — set music volume in percent (default 100)\n"
                 "`/music-source` — choose the music source for /play (auto or manual)\n"
                 "`/shuffle` — shuffle the music queue\n"
                 "`/skip` — skip the song\n"
@@ -1716,6 +1730,13 @@ class Reina(discord.Client):
         self.kanal_voice[inter.guild.id] = channel
         return vc, channel
 
+    def volume_server(self, guild_id):
+        try:
+            persen = int(core.get_pengaturan(self.con, f"{kunci_guild(guild_id)}:volume", "100"))
+        except ValueError:
+            persen = 100
+        return max(0, min(100, persen))
+
     def sumber_musik(self, guild_id):
         pilihan = core.get_pengaturan(self.con, f"{kunci_guild(guild_id)}:sumber_music", "auto")
         return pilihan if pilihan in dict(SUMBER_MUSIK) else "auto"
@@ -1815,12 +1836,12 @@ class Reina(discord.Client):
                     loop.call_soon_threadsafe(selesai.set)
 
                 try:
-                    if item["url"].startswith("/") and item["url"].endswith((".webm", ".opus", ".ogg")):
-                        audio = discord.FFmpegOpusAudio(item["url"], codec="copy", options="-vn")
-                    else:
-                        audio = discord.FFmpegPCMAudio(
-                            item["url"], before_options=_opsi_ffmpeg(item), options="-vn"
-                        )
+                    audio = discord.FFmpegPCMAudio(
+                        item["url"], before_options=_opsi_ffmpeg(item), options="-vn"
+                    )
+                    audio = discord.PCMVolumeTransformer(
+                        audio, volume=self.volume_server(guild.id) / 100
+                    )
                     vc.play(audio, after=setelah)
                 except Exception as exc:
                     _hapus_lokal(item)
