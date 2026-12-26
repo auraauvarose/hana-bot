@@ -1132,17 +1132,17 @@ class Reina(discord.Client):
                 return
             await kirim_hapus(inter, f"Joined {channel.mention}. Use `/play` for music.")
 
-        @self.tree.command(name="audio", description="Set Hana's music volume on this server (percent)")
+        @self.tree.command(name="volume", description="Set Hana's music volume on this server (percent)")
         @app_commands.describe(persen="Volume 0-100, default 100")
         @app_commands.guild_only()
-        async def audio_cmd(inter: discord.Interaction, persen: app_commands.Range[int, 0, 100]):
+        async def volume_cmd(inter: discord.Interaction, persen: app_commands.Range[int, 0, 100]):
             core.set_pengaturan(self.con, f"{kunci_guild(inter.guild.id)}:volume", persen)
             vc = inter.guild.voice_client
             if vc and isinstance(vc.source, discord.PCMVolumeTransformer):
                 vc.source.volume = persen / 100
             await inter.response.send_message(
                 f"Volume set to **{persen}%** for this server.\n"
-                "This sticks until changed with /audio."
+                "This sticks until changed with /volume."
             )
 
         @self.tree.command(name="music-source", description="Choose the music source for /play on this server")
@@ -1276,7 +1276,7 @@ class Reina(discord.Client):
                 "`/stop-voice` — turn voice off\n"
                 "`/join` — join your voice channel\n"
                 "`/play` — play music/playlist; use `auto` for nonstop random radio\n"
-                "`/audio` — set music volume in percent (default 100)\n"
+                "`/volume` — set music volume in percent (default 100)\n"
                 "`/music-source` — choose the music source for /play (auto or manual)\n"
                 "`/shuffle` — shuffle the music queue\n"
                 "`/skip` — skip the song\n"
